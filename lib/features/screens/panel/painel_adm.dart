@@ -4,7 +4,6 @@ import 'package:app_io/features/screens/apis/manage_apis.dart';
 import 'package:app_io/features/screens/campaign/manage_campaigns.dart';
 import 'package:app_io/features/screens/collaborator/manage_collaborators.dart';
 import 'package:app_io/features/screens/company/manage_companies.dart';
-import 'package:app_io/features/screens/configurations/dashboard_configurations.dart';
 import 'package:app_io/features/screens/crm/whatsapp_chats.dart';
 import 'package:app_io/features/screens/form/manage_forms.dart';
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
@@ -29,6 +28,7 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
   bool hasCriarCampanhaAccess = false; // Atualizado
   bool isLoading = true;
   bool hasGerenciarWhatsappAccess = false;
+  bool _isCompanyAccount = false;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
   _userDocSubscription;
@@ -92,6 +92,7 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
   }
 
   void _listenToUserDocument(String collectionName, String userId) {
+    _isCompanyAccount = collectionName == 'empresas';
     _userDocSubscription = FirebaseFirestore.instance
         .collection(collectionName)
         .doc(userId)
@@ -127,7 +128,6 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
     // Se todas as permissões forem falsas, exibe o modal de permissão revogada
     if (!hasGerenciarParceirosAccess &&
         !hasGerenciarColaboradoresAccess &&
-        !hasConfigurarDashAccess &&
         !hasCriarFormAccess &&
         !hasExecutarAPIs &&
         !hasCriarCampanhaAccess) {
@@ -262,7 +262,6 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
       );
     } else if (!hasGerenciarParceirosAccess &&
         !hasGerenciarColaboradoresAccess &&
-        !hasConfigurarDashAccess &&
         !hasCriarFormAccess &&
         !hasExecutarAPIs &&
         !hasCriarCampanhaAccess) {
@@ -376,31 +375,18 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
                             },
                             isDesktop: isDesktop,
                           ),
-                        // if (hasExecutarAPIs)
-                        //   _buildCardOption(
-                        //     context,
-                        //     title: 'Gerenciar APIs',
-                        //     subtitle:
-                        //     'Gerenciar, criar, editar e executar APIs',
-                        //     icon: Icons.api_rounded,
-                        //     onTap: () async {
-                        //       _navigateWithFade(context, ManageApis());
-                        //     },
-                        //     isDesktop: isDesktop,
-                        //   ),
-                        // if (hasConfigurarDashAccess)
-                        //   _buildCardOption(
-                        //     context,
-                        //     title: 'Configurações de Dashboard',
-                        //     subtitle:
-                        //     'Configurações de BMs, anúncios e campanhas',
-                        //     icon: Icons.dashboard_customize,
-                        //     onTap: () async {
-                        //       _navigateWithFade(
-                        //           context, DashboardConfigurations());
-                        //     },
-                        //     isDesktop: isDesktop,
-                        //   ),
+                        if (hasExecutarAPIs)
+                          _buildCardOption(
+                            context,
+                            title: 'Gerenciar APIs',
+                            subtitle:
+                                'Gerenciar, criar, editar e executar APIs',
+                            icon: Icons.api_rounded,
+                            onTap: () async {
+                              _navigateWithFade(context, ManageApis());
+                            },
+                            isDesktop: isDesktop,
+                          ),
                         if (hasGerenciarWhatsappAccess)
                           _buildCardOption(
                             context,
@@ -417,7 +403,6 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
                     ),
                     if (!hasGerenciarParceirosAccess &&
                         !hasGerenciarColaboradoresAccess &&
-                        !hasConfigurarDashAccess &&
                         !hasCriarFormAccess &&
                         !hasCriarCampanhaAccess)
                       Align(
@@ -511,31 +496,18 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
                           },
                           isDesktop: isDesktop,
                         ),
-                      // if (hasExecutarAPIs)
-                      //   _buildCardOption(
-                      //     context,
-                      //     title: 'Gerenciar APIs',
-                      //     subtitle:
-                      //     'Gerenciar, criar, editar e executar APIs',
-                      //     icon: Icons.api_rounded,
-                      //     onTap: () async {
-                      //       _navigateWithFade(context, ManageApis());
-                      //     },
-                      //     isDesktop: isDesktop,
-                      //   ),
-                      // if (hasConfigurarDashAccess)
-                      //   _buildCardOption(
-                      //     context,
-                      //     title: 'Configurações de Dashboard',
-                      //     subtitle:
-                      //     'Configurações de BMs, anúncios e campanhas',
-                      //     icon: Icons.dashboard_customize,
-                      //     onTap: () async {
-                      //       _navigateWithFade(
-                      //           context, DashboardConfigurations());
-                      //     },
-                      //     isDesktop: isDesktop,
-                      //   ),
+                      if (hasExecutarAPIs)
+                        _buildCardOption(
+                          context,
+                          title: 'Gerenciar APIs',
+                          subtitle:
+                              'Gerenciar, criar, editar e executar APIs',
+                          icon: Icons.api_rounded,
+                          onTap: () async {
+                            _navigateWithFade(context, ManageApis());
+                          },
+                          isDesktop: isDesktop,
+                        ),
                       if (hasGerenciarWhatsappAccess)
                         _buildCardOption(
                           context,
@@ -551,7 +523,6 @@ class _AdminPanelPageState extends State<AdminPanelPage> {
                   ),
                   if (!hasGerenciarParceirosAccess &&
                       !hasGerenciarColaboradoresAccess &&
-                      !hasConfigurarDashAccess &&
                       !hasCriarFormAccess &&
                       !hasCriarCampanhaAccess)
                     Align(

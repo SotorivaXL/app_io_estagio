@@ -37,7 +37,7 @@ class _ManageCollaboratorsState extends State<ManageCollaborators> {
       final data = doc.data() as Map<String, dynamic>;
       data['uid'] = doc.id; // Adiciona o ID do documento (UID) ao map
       return data;
-    }).toList());
+    }).where((data) => data['isDeleted'] != true).toList());
   }
 
   @override
@@ -76,20 +76,68 @@ class _ManageCollaboratorsState extends State<ManageCollaborators> {
 
   Future<void> _deleteCollaborator(String uid) async {
     try {
-      // Deleta o colaborador do Firestore
-      await FirebaseFirestore.instance.collection('users').doc(uid).delete();
-
-      // Deleta o colaborador do Firebase Authentication usando uma Cloud Function
-      HttpsCallable callable = FirebaseFunctions.instance.httpsCallable('deleteUser');
-      await callable.call(<String, dynamic>{
+      final callable = FirebaseFunctions.instance.httpsCallable('deleteUser');
+      final result = await callable.call(<String, dynamic>{
         'uid': uid,
       });
 
-      // Notifica o sucesso
-      showErrorDialog(context, "Colaborador excluído com sucesso!", "Sucesso");
+      final resultData = Map<String, dynamic>.from(result.data as Map);
+      if (!mounted) return;
+      showErrorDialog(
+        context,
+        resultData['message']?.toString() ?? "Colaborador excluído com sucesso!",
+        "Sucesso",
+      );
+    } on FirebaseFunctionsException catch (e) {
+      print('Erro ao excluir colaborador via Cloud Function: ${e.code} - ${e.message}');
+
+      if (_shouldFallbackToFirestoreDelete(e)) {
+        try {
+          await _softDeleteCollaboratorDirectly(uid);
+          if (!mounted) return;
+          showErrorDialog(
+            context,
+            "Colaborador excluído com sucesso!",
+            "Sucesso",
+          );
+          return;
+        } catch (fallbackError) {
+          print('Erro ao excluir colaborador diretamente: $fallbackError');
+        }
+      }
+
+      if (!mounted) return;
+      showErrorDialog(
+        context,
+        e.message ?? "Falha ao excluir colaborador",
+        "Atenção",
+      );
     } catch (e) {
+      print('Erro ao excluir colaborador: $e');
+      if (!mounted) return;
       showErrorDialog(context, "Falha ao excluir colaborador", "Atenção");
     }
+  }
+
+  bool _shouldFallbackToFirestoreDelete(FirebaseFunctionsException error) {
+    final message = (error.message ?? '').toLowerCase();
+    return error.code == 'internal' ||
+        error.code == 'unknown' ||
+        error.code == 'not-found' ||
+        error.code == 'unimplemented' ||
+        error.code == 'unavailable' ||
+        message.contains('user-not-found') ||
+        message.contains('not found') ||
+        message.contains('function was not found');
+  }
+
+  Future<void> _softDeleteCollaboratorDirectly(String uid) async {
+    await FirebaseFirestore.instance.collection('users').doc(uid).update({
+      'isDeleted': true,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'deletedByUid': FirebaseAuth.instance.currentUser?.uid ?? '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   void _showDeleteConfirmationDialog(String uid) {

@@ -184,7 +184,7 @@ class _LeadCardState extends State<LeadCard> with SingleTickerProviderStateMixin
 
       // Processa o nome do cliente (primeiro nome e nome completo)
       String? nomeClienteCompleto = leadDoc.data()?['nome'];
-      String? nomeCliente = nomeClienteCompleto?.split(' ')?.first;
+      String? nomeCliente = nomeClienteCompleto?.split(' ').first;
 
       // Dados do usuário logado
       final user = FirebaseAuth.instance.currentUser;

@@ -59,6 +59,12 @@ class _EditCollaboratorsState extends State<EditCollaborators> {
     'executarAPIs': false,
   };
 
+  static const List<Map<String, String>> _collaboratorPermissionOptions = [
+    {'key': 'dashboard', 'label': 'Dashboard'},
+    {'key': 'leads', 'label': 'Leads'},
+    {'key': 'criarCampanha', 'label': 'Criar campanhas'},
+  ];
+
   late TextEditingController _nameController;
   late TextEditingController _emailController;
   late TextEditingController _roleController;
@@ -97,6 +103,61 @@ class _EditCollaboratorsState extends State<EditCollaborators> {
     super.dispose();
   }
 
+  Map<String, bool> _buildCollaboratorAccessRightsPayload() {
+    return {
+      'dashboard': accessRights['dashboard'] ?? false,
+      'leads': accessRights['leads'] ?? false,
+      'gerenciarColaboradores': false,
+      'gerenciarParceiros': false,
+      'configurarDash': false,
+      'criarCampanha': accessRights['criarCampanha'] ?? false,
+      'criarForm': false,
+      'copiarTelefones': false,
+      'alterarSenha': false,
+      'executarAPIs': false,
+    };
+  }
+
+  Widget _buildPermissionTile(String key, String label) {
+    return CheckboxListTile(
+      title: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'Poppins',
+          fontWeight: FontWeight.w500,
+          fontSize: 14,
+          color: Theme.of(context).colorScheme.onSecondary,
+        ),
+      ),
+      value: accessRights[key] ?? false,
+      onChanged: (bool? value) {
+        setState(() {
+          accessRights[key] = value ?? false;
+        });
+      },
+      controlAffinity: ListTileControlAffinity.leading,
+      activeColor: Theme.of(context).primaryColor,
+      checkColor: Theme.of(context).colorScheme.outline,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(5.0),
+      ),
+      dense: true,
+    );
+  }
+
+  Widget _buildPermissionSelector() {
+    return Column(
+      children: _collaboratorPermissionOptions
+          .map(
+            (permission) => _buildPermissionTile(
+              permission['key']!,
+              permission['label']!,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<void> _saveCollaborator() async {
     setState(() {
       _isLoading = true;
@@ -111,6 +172,7 @@ class _EditCollaboratorsState extends State<EditCollaborators> {
     }
 
     try {
+      final sanitizedAccessRights = _buildCollaboratorAccessRightsPayload();
 
       // Atualize os dados do colaborador no Firestore
       await FirebaseFirestore.instance
@@ -120,12 +182,16 @@ class _EditCollaboratorsState extends State<EditCollaborators> {
         'name': _nameController.text,
         'email': _emailController.text,
         'role': _roleController.text,
-        'dashboard': accessRights['dashboard'],
-        'leads': accessRights['leads'],
-        'configurarDash': accessRights['configurarDash'],
-        'criarCampanha': accessRights['criarCampanha'],
-        'criarForm': accessRights['criarForm'],
-        'copiarTelefones': accessRights['copiarTelefones'],
+        'dashboard': sanitizedAccessRights['dashboard'],
+        'leads': sanitizedAccessRights['leads'],
+        'gerenciarColaboradores': sanitizedAccessRights['gerenciarColaboradores'],
+        'gerenciarParceiros': sanitizedAccessRights['gerenciarParceiros'],
+        'configurarDash': sanitizedAccessRights['configurarDash'],
+        'criarCampanha': sanitizedAccessRights['criarCampanha'],
+        'criarForm': sanitizedAccessRights['criarForm'],
+        'copiarTelefones': sanitizedAccessRights['copiarTelefones'],
+        'alterarSenha': sanitizedAccessRights['alterarSenha'],
+        'executarAPIs': sanitizedAccessRights['executarAPIs'],
       });
 
       // Volta para a tela anterior
@@ -605,8 +671,13 @@ class _EditCollaboratorsState extends State<EditCollaborators> {
             ],
           ),
         ),
+        Padding(
+          padding: EdgeInsetsDirectional.fromSTEB(10, 0, 0, 0),
+          child: _buildPermissionSelector(),
+        ),
 
         // 6) Checkboxes
+        if (false)
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(10, 0, 0, 0),
           child: Column(

@@ -244,6 +244,27 @@ class _ManageCompaniesState extends State<ManageCompanies> {
     }
   }
 
+  Future<void> _softDeleteCompany(String companyId) async {
+    try {
+      final callable = FirebaseFunctions.instance.httpsCallable('deleteCompany');
+      final result = await callable.call(<String, dynamic>{
+        'companyId': companyId,
+      });
+      final resultData = Map<String, dynamic>.from(result.data as Map);
+      final success = resultData['success'] == true;
+      final message = (resultData['message']?.toString().isNotEmpty ?? false)
+          ? resultData['message'].toString()
+          : success
+              ? 'Parceiro excluído com sucesso!'
+              : 'Erro ao excluir parceiro.';
+      showErrorDialog(context, message, success ? 'Sucesso' : 'Erro');
+    } on FirebaseFunctionsException catch (e) {
+      showErrorDialog(context, e.message ?? 'Erro ao excluir parceiro.', 'Erro');
+    } catch (e) {
+      showErrorDialog(context, 'Erro ao excluir parceiro.', 'Erro');
+    }
+  }
+
   void _showDeleteConfirmationDialog(String companyId, String userEmail) {
     showModalBottomSheet(
       context: context,
@@ -307,7 +328,7 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                   ElevatedButton(
                     onPressed: () {
                       Navigator.of(context).pop(); // Fechar o BottomSheet
-                      deleteCompany(companyId); // Excluir a empresa e o usuário
+                      _softDeleteCompany(companyId); // Excluir a empresa e o usuário
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.red,
@@ -332,6 +353,36 @@ class _ManageCompaniesState extends State<ManageCompanies> {
         );
       },
     );
+  }
+
+  Map<String, dynamic> _companyData(
+    DocumentSnapshot<Map<String, dynamic>> company,
+  ) {
+    return company.data() ?? <String, dynamic>{};
+  }
+
+  String _stringField(Map<String, dynamic> data, String key) {
+    final value = data[key];
+    return value?.toString() ?? '';
+  }
+
+  bool _boolField(Map<String, dynamic> data, String key) {
+    return data[key] == true;
+  }
+
+  bool _isActiveRecord(Map<String, dynamic> data) {
+    return data['isDeleted'] != true;
+  }
+
+  int _intField(Map<String, dynamic> data, String key) {
+    final value = data[key];
+    if (value is int) {
+      return value;
+    }
+    if (value is num) {
+      return value.toInt();
+    }
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   @override
@@ -464,7 +515,7 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                 constraints: BoxConstraints(maxWidth: 1850),
                 child: SafeArea(
                   top: true,
-                  child: StreamBuilder<QuerySnapshot>(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: FirebaseFirestore.instance
                         .collection('empresas')
                         .snapshots(),
@@ -485,8 +536,13 @@ class _ManageCompaniesState extends State<ManageCompanies> {
 
                       // Filtrar as empresas com base em isDevAccount e currentUserId
                       final filteredCompanies = companies.where((company) {
-                        final isDevAccount = company['isDevAccount'] ?? false;
+                        final companyData = _companyData(company);
+                        final isDevAccount =
+                            _boolField(companyData, 'isDevAccount');
                         final companyId = company.id;
+                        if (!_isActiveRecord(companyData)) {
+                          return false;
+                        }
                         if (isDevAccount == true) {
                           return (companyId == currentUserId);
                         } else {
@@ -499,8 +555,11 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                         itemCount: filteredCompanies.length,
                         itemBuilder: (context, index) {
                           final company = filteredCompanies[index];
-                          final nomeEmpresa = company['NomeEmpresa'];
-                          final contract = company['contract'];
+                          final companyData = _companyData(company);
+                          final nomeEmpresa =
+                              _stringField(companyData, 'NomeEmpresa');
+                          final contract =
+                              _stringField(companyData, 'contract');
 
                           return Card(
                             elevation: 4,
@@ -543,21 +602,50 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                                           EditCompanies(
                                             companyId: company.id,
                                             nomeEmpresa: nomeEmpresa,
-                                            email: company['email'],
+                                            email:
+                                                _stringField(companyData, 'email'),
                                             contract: contract,
-                                            cnpj: company['cnpj'],
-                                            founded: company['founded'],
-                                            countArtsValue: company['countArtsValue'],
-                                            countVideosValue: company['countVideosValue'],
-                                            dashboard: company['dashboard'],
-                                            leads: company['leads'],
-                                            gerenciarColaboradores: company['gerenciarColaboradores'],
-                                            configurarDash: company['configurarDash'],
-                                            criarCampanha: company['criarCampanha'],
-                                            criarForm: company['criarForm'],
-                                            copiarTelefones: company['copiarTelefones'],
-                                            alterarSenha: company['alterarSenha'],
-                                            executarAPIs: company['executarAPIs'],
+                                            cnpj: _stringField(companyData, 'cnpj'),
+                                            founded:
+                                                _stringField(companyData, 'founded'),
+                                            countArtsValue: _intField(
+                                              companyData,
+                                              'countArtsValue',
+                                            ),
+                                            countVideosValue: _intField(
+                                              companyData,
+                                              'countVideosValue',
+                                            ),
+                                            dashboard:
+                                                _boolField(companyData, 'dashboard'),
+                                            leads:
+                                                _boolField(companyData, 'leads'),
+                                            gerenciarColaboradores: _boolField(
+                                              companyData,
+                                              'gerenciarColaboradores',
+                                            ),
+                                            configurarDash: _boolField(
+                                              companyData,
+                                              'configurarDash',
+                                            ),
+                                            criarCampanha: _boolField(
+                                              companyData,
+                                              'criarCampanha',
+                                            ),
+                                            criarForm:
+                                                _boolField(companyData, 'criarForm'),
+                                            copiarTelefones: _boolField(
+                                              companyData,
+                                              'copiarTelefones',
+                                            ),
+                                            alterarSenha: _boolField(
+                                              companyData,
+                                              'alterarSenha',
+                                            ),
+                                            executarAPIs: _boolField(
+                                              companyData,
+                                              'executarAPIs',
+                                            ),
                                           ),
                                         );
                                       },
@@ -571,7 +659,7 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                                       onPressed: () {
                                         _showDeleteConfirmationDialog(
                                           company.id,
-                                          company['email'],
+                                          _stringField(companyData, 'email'),
                                         );
                                       },
                                     ),
@@ -589,7 +677,7 @@ class _ManageCompaniesState extends State<ManageCompanies> {
             )
                 : SafeArea(
               top: true,
-              child: StreamBuilder<QuerySnapshot>(
+              child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
                     .collection('empresas')
                     .snapshots(),
@@ -609,8 +697,13 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                   final companies = snapshot.data!.docs;
 
                   final filteredCompanies = companies.where((company) {
-                    final isDevAccount = company['isDevAccount'] ?? false;
+                    final companyData = _companyData(company);
+                    final isDevAccount =
+                        _boolField(companyData, 'isDevAccount');
                     final companyId = company.id;
+                    if (!_isActiveRecord(companyData)) {
+                      return false;
+                    }
                     if (isDevAccount == true) {
                       return (companyId == currentUserId);
                     } else {
@@ -623,8 +716,10 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                     itemCount: filteredCompanies.length,
                     itemBuilder: (context, index) {
                       final company = filteredCompanies[index];
-                      final nomeEmpresa = company['NomeEmpresa'];
-                      final contract = company['contract'];
+                      final companyData = _companyData(company);
+                      final nomeEmpresa =
+                          _stringField(companyData, 'NomeEmpresa');
+                      final contract = _stringField(companyData, 'contract');
 
                       return Card(
                         elevation: 4,
@@ -663,21 +758,48 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                                     EditCompanies(
                                       companyId: company.id,
                                       nomeEmpresa: nomeEmpresa,
-                                      email: company['email'],
+                                      email: _stringField(companyData, 'email'),
                                       contract: contract,
-                                      cnpj: company['cnpj'],
-                                      founded: company['founded'],
-                                      countArtsValue: company['countArtsValue'],
-                                      countVideosValue: company['countVideosValue'],
-                                      dashboard: company['dashboard'],
-                                      leads: company['leads'],
-                                      gerenciarColaboradores: company['gerenciarColaboradores'],
-                                      configurarDash: company['configurarDash'],
-                                      criarCampanha: company['criarCampanha'],
-                                      criarForm: company['criarForm'],
-                                      copiarTelefones: company['copiarTelefones'],
-                                      alterarSenha: company['alterarSenha'],
-                                      executarAPIs: company['executarAPIs'],
+                                      cnpj: _stringField(companyData, 'cnpj'),
+                                      founded:
+                                          _stringField(companyData, 'founded'),
+                                      countArtsValue: _intField(
+                                        companyData,
+                                        'countArtsValue',
+                                      ),
+                                      countVideosValue: _intField(
+                                        companyData,
+                                        'countVideosValue',
+                                      ),
+                                      dashboard:
+                                          _boolField(companyData, 'dashboard'),
+                                      leads: _boolField(companyData, 'leads'),
+                                      gerenciarColaboradores: _boolField(
+                                        companyData,
+                                        'gerenciarColaboradores',
+                                      ),
+                                      configurarDash: _boolField(
+                                        companyData,
+                                        'configurarDash',
+                                      ),
+                                      criarCampanha: _boolField(
+                                        companyData,
+                                        'criarCampanha',
+                                      ),
+                                      criarForm:
+                                          _boolField(companyData, 'criarForm'),
+                                      copiarTelefones: _boolField(
+                                        companyData,
+                                        'copiarTelefones',
+                                      ),
+                                      alterarSenha: _boolField(
+                                        companyData,
+                                        'alterarSenha',
+                                      ),
+                                      executarAPIs: _boolField(
+                                        companyData,
+                                        'executarAPIs',
+                                      ),
                                     ),
                                   );
                                 },
@@ -687,7 +809,7 @@ class _ManageCompaniesState extends State<ManageCompanies> {
                                 onPressed: () {
                                   _showDeleteConfirmationDialog(
                                     company.id,
-                                    company['email'],
+                                    _stringField(companyData, 'email'),
                                   );
                                 },
                               ),

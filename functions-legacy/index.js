@@ -23,6 +23,270 @@ const META_CONFIG = {
     }
 };
 
+function buildFixedCompanyAccessRights() {
+    return {
+        dashboard: true,
+        leads: true,
+        gerenciarColaboradores: true,
+        criarCampanha: true,
+        criarForm: false,
+        gerenciarParceiros: false,
+        configurarDash: false,
+        copiarTelefones: false,
+        alterarSenha: false,
+        executarAPIs: false,
+    };
+}
+
+function buildCollaboratorAccessRights(accessRights = {}) {
+    return {
+        dashboard: accessRights.dashboard || false,
+        leads: accessRights.leads || false,
+        gerenciarColaboradores: false,
+        gerenciarParceiros: false,
+        configurarDash: false,
+        copiarTelefones: false,
+        criarCampanha: accessRights.criarCampanha || false,
+        criarForm: false,
+        alterarSenha: false,
+        executarAPIs: false,
+    };
+}
+
+function ensureAuthenticated(context) {
+    if (!context.auth) {
+        throw new functions.https.HttpsError(
+            'unauthenticated',
+            'A função deve ser chamada enquanto autenticado.'
+        );
+    }
+
+    return context.auth.uid;
+}
+
+function isActiveRecord(data) {
+    return !!data && data.isDeleted !== true;
+}
+
+function buildSoftDeletePayload(actorUid, actorName) {
+    return {
+        isDeleted: true,
+        deletedAt: admin.firestore.FieldValue.serverTimestamp(),
+        deletedByUid: actorUid,
+        deletedByName: actorName || '',
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+}
+
+function summarizeCompanyForAudit(data = {}) {
+    return {
+        NomeEmpresa: data.NomeEmpresa || '',
+        email: data.email || '',
+        contract: data.contract || '',
+        cnpj: data.cnpj || '',
+        founded: data.founded || '',
+        dashboard: data.dashboard || false,
+        leads: data.leads || false,
+        gerenciarColaboradores: data.gerenciarColaboradores || false,
+        criarCampanha: data.criarCampanha || false,
+        criarForm: data.criarForm || false,
+        configurarDash: data.configurarDash || false,
+        copiarTelefones: data.copiarTelefones || false,
+        alterarSenha: data.alterarSenha || false,
+        executarAPIs: data.executarAPIs || false,
+    };
+}
+
+function summarizeCollaboratorForAudit(data = {}, uid) {
+    return {
+        uid,
+        name: data.name || '',
+        email: data.email || '',
+        createdBy: data.createdBy || '',
+        dashboard: data.dashboard || false,
+        leads: data.leads || false,
+        criarCampanha: data.criarCampanha || false,
+    };
+}
+
+function summarizeCampaignForAudit(data = {}, campaignId) {
+    return {
+        id: campaignId,
+        nome_campanha: data.nome_campanha || '',
+        descricao: data.descricao || '',
+        dataInicio: data.dataInicio || null,
+        dataFim: data.dataFim || null,
+        empresa_id: data.empresa_id || '',
+    };
+}
+
+function summarizeFormForAudit(data = {}, formId) {
+    return {
+        id: formId,
+        form_name: data.form_name || '',
+        empresa_id: data.empresa_id || '',
+        campanha_id: data.campanha_id || '',
+        redirect_url: data.redirect_url || '',
+    };
+}
+
+async function getActorDetails(uid) {
+    const userDoc = await db.collection('users').doc(uid).get();
+    if (userDoc.exists) {
+        const userData = userDoc.data() || {};
+        return {
+            actorType: 'user',
+            actorName: userData.name || '',
+            actorEmail: userData.email || '',
+            companyId: userData.createdBy || '',
+        };
+    }
+
+    const companyDoc = await db.collection('empresas').doc(uid).get();
+    if (companyDoc.exists) {
+        const companyData = companyDoc.data() || {};
+        return {
+            actorType: 'company',
+            actorName: companyData.NomeEmpresa || '',
+            actorEmail: companyData.email || '',
+            companyId: uid,
+        };
+    }
+
+    return {
+        actorType: 'unknown',
+        actorName: '',
+        actorEmail: '',
+        companyId: '',
+    };
+}
+
+async function writeAuditLog({
+    action,
+    entityType,
+    entityId,
+    status = 'success',
+    actorUid,
+    actor,
+    companyId = '',
+    message = '',
+    metadata = {},
+}) {
+    await db.collection('auditoria').add({
+        action,
+        entityType,
+        entityId,
+        status,
+        actorUid,
+        actorType: actor?.actorType || 'unknown',
+        actorName: actor?.actorName || '',
+        actorEmail: actor?.actorEmail || '',
+        companyId: companyId || actor?.companyId || '',
+        message,
+        metadata,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+}
+
+async function getCompanyDependencySummary(companyId) {
+    const usersSnapshot = await db.collection('users')
+        .where('createdBy', '==', companyId)
+        .get();
+    const activeCollaborators = usersSnapshot.docs
+        .filter((doc) => isActiveRecord(doc.data()))
+        .length;
+
+    const campaignsSnapshot = await db.collection('empresas')
+        .doc(companyId)
+        .collection('campanhas')
+        .get();
+
+    let activeCampaigns = 0;
+    let activeForms = 0;
+    let campaignsWithLeads = 0;
+
+    for (const campaignDoc of campaignsSnapshot.docs) {
+        if (isActiveRecord(campaignDoc.data())) {
+            activeCampaigns += 1;
+        }
+
+        const [formsSnapshot, leadsSnapshot] = await Promise.all([
+            campaignDoc.ref.collection('forms').get(),
+            campaignDoc.ref.collection('leads').limit(1).get(),
+        ]);
+
+        activeForms += formsSnapshot.docs
+            .filter((doc) => isActiveRecord(doc.data()))
+            .length;
+
+        if (!leadsSnapshot.empty) {
+            campaignsWithLeads += 1;
+        }
+    }
+
+    return {
+        activeCollaborators,
+        activeCampaigns,
+        activeForms,
+        campaignsWithLeads,
+    };
+}
+
+async function softDeleteAuthUser(uid) {
+    try {
+        await auth.updateUser(uid, {disabled: true});
+    } catch (error) {
+        if (error?.code !== 'auth/user-not-found') {
+            throw error;
+        }
+    }
+}
+
+const softDeleteUserCallable = async (data, context) => {
+    const actorUid = ensureAuthenticated(context);
+    const uid = data.uid;
+
+    if (!uid) {
+        throw new functions.https.HttpsError(
+            'invalid-argument',
+            'O uid é obrigatório.'
+        );
+    }
+
+    const [actor, userDoc] = await Promise.all([
+        getActorDetails(actorUid),
+        db.collection('users').doc(uid).get(),
+    ]);
+
+    if (!userDoc.exists) {
+        throw new functions.https.HttpsError('not-found', 'Colaborador não encontrado.');
+    }
+
+    const userData = userDoc.data() || {};
+
+    if (!isActiveRecord(userData)) {
+        return {success: true, message: 'Colaborador já estava excluído logicamente.'};
+    }
+
+    await userDoc.ref.update(buildSoftDeletePayload(actorUid, actor.actorName));
+    await softDeleteAuthUser(uid);
+
+    await writeAuditLog({
+        action: 'soft_delete',
+        entityType: 'collaborator',
+        entityId: uid,
+        actorUid,
+        actor,
+        companyId: userData.createdBy || actor.companyId || '',
+        message: 'Colaborador marcado como excluído logicamente.',
+        metadata: {
+            target: summarizeCollaboratorForAudit(userData, uid),
+        },
+    });
+
+    return {success: true, message: 'Colaborador excluído com sucesso.'};
+};
+
 exports.setCustomUserClaims = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
         throw new functions.https.HttpsError('unauthenticated', 'The function must be called while authenticated.');
@@ -238,22 +502,24 @@ exports.createUserAndCompany = functions.https.onCall(async (data, context) => {
         });
 
         if (cnpj) {
+            const companyAccessRights = buildFixedCompanyAccessRights();
+
             // Adiciona os dados da empresa no Firestore
             await admin.firestore().collection('empresas').doc(userRecord.uid).set({
                 NomeEmpresa: nomeEmpresa,
                 email: email,
                 cnpj: cnpj,
                 founded: founded,
-                dashboard: accessRights.dashboard || false,
-                leads: accessRights.leads || false,
-                gerenciarColaboradores: accessRights.gerenciarColaboradores || false,
-                gerenciarParceiros: accessRights.gerenciarParceiros || false,
-                configurarDash: accessRights.configurarDash || false,
-                copiarTelefones: accessRights.copiarTelefones || false,
-                criarCampanha: accessRights.criarCampanha || false,
-                criarForm: accessRights.criarForm || false,
-                alterarSenha: accessRights.alterarSenha || false,
-                executarAPIs: accessRights.executarAPIs || false,
+                dashboard: companyAccessRights.dashboard,
+                leads: companyAccessRights.leads,
+                gerenciarColaboradores: companyAccessRights.gerenciarColaboradores,
+                gerenciarParceiros: companyAccessRights.gerenciarParceiros,
+                configurarDash: companyAccessRights.configurarDash,
+                copiarTelefones: companyAccessRights.copiarTelefones,
+                criarCampanha: companyAccessRights.criarCampanha,
+                criarForm: companyAccessRights.criarForm,
+                alterarSenha: companyAccessRights.alterarSenha,
+                executarAPIs: companyAccessRights.executarAPIs,
                 contract: contract || '',
                 countArtsValue: countArtsValue || 0,
                 countVideosValue: countVideosValue || 0,
@@ -267,18 +533,24 @@ exports.createUserAndCompany = functions.https.onCall(async (data, context) => {
                 uid: userRecord.uid
             };
         } else {
+            const collaboratorAccessRights = buildCollaboratorAccessRights(accessRights);
+
             // Adiciona os dados do colaborador no Firestore na coleção 'users'
             await admin.firestore().collection('users').doc(userRecord.uid).set({
                 name: name,
                 email: email,
                 role: role,
                 birth: birth,
-                dashboard: accessRights.dashboard || false,
-                leads: accessRights.leads || false,
-                configurarDash: accessRights.configurarDash || false,
-                copiarTelefones: accessRights.copiarTelefones || false,
-                criarCampanha: accessRights.criarCampanha || false,
-                criarForm: accessRights.criarForm || false,
+                dashboard: collaboratorAccessRights.dashboard,
+                leads: collaboratorAccessRights.leads,
+                gerenciarColaboradores: collaboratorAccessRights.gerenciarColaboradores,
+                gerenciarParceiros: collaboratorAccessRights.gerenciarParceiros,
+                configurarDash: collaboratorAccessRights.configurarDash,
+                copiarTelefones: collaboratorAccessRights.copiarTelefones,
+                criarCampanha: collaboratorAccessRights.criarCampanha,
+                criarForm: collaboratorAccessRights.criarForm,
+                alterarSenha: collaboratorAccessRights.alterarSenha,
+                executarAPIs: collaboratorAccessRights.executarAPIs,
                 createdBy: context.auth.uid,
                 emailVerified: false,
             });
@@ -1308,3 +1580,205 @@ exports.deleteUser = functions.https.onCall(async (data, context) => {
         throw new functions.https.HttpsError('unknown', 'Erro ao excluir usuário', error);
     }
 });
+exports.deleteCompany = functions.https.onCall(async (data, context) => {
+    const actorUid = ensureAuthenticated(context);
+    const companyId = data.companyId;
+
+    if (!companyId) {
+        throw new functions.https.HttpsError(
+            'invalid-argument',
+            'O ID da empresa é necessário.'
+        );
+    }
+
+    const [actor, companyDoc, dependencySummary] = await Promise.all([
+        getActorDetails(actorUid),
+        db.collection('empresas').doc(companyId).get(),
+        getCompanyDependencySummary(companyId),
+    ]);
+
+    if (!companyDoc.exists) {
+        throw new functions.https.HttpsError('not-found', 'Empresa não encontrada.');
+    }
+
+    const companyData = companyDoc.data() || {};
+    if (!isActiveRecord(companyData)) {
+        return {success: true, message: 'Empresa já estava excluída logicamente.'};
+    }
+
+    const hasDependencies = dependencySummary.activeCollaborators > 0 ||
+        dependencySummary.activeCampaigns > 0 ||
+        dependencySummary.activeForms > 0 ||
+        dependencySummary.campaignsWithLeads > 0;
+
+    if (hasDependencies) {
+        await writeAuditLog({
+            action: 'soft_delete_blocked',
+            entityType: 'company',
+            entityId: companyId,
+            status: 'blocked',
+            actorUid,
+            actor,
+            companyId,
+            message: 'Exclusão da empresa bloqueada por dependências ativas.',
+            metadata: {
+                dependencySummary,
+                target: summarizeCompanyForAudit(companyData),
+            },
+        });
+
+        throw new functions.https.HttpsError(
+            'failed-precondition',
+            'Não é possível excluir este parceiro porque ainda existem dependências ativas vinculadas.'
+        );
+    }
+
+    await companyDoc.ref.update(buildSoftDeletePayload(actorUid, actor.actorName));
+    await softDeleteAuthUser(companyId);
+
+    await writeAuditLog({
+        action: 'soft_delete',
+        entityType: 'company',
+        entityId: companyId,
+        actorUid,
+        actor,
+        companyId,
+        message: 'Empresa marcada como excluída logicamente.',
+        metadata: {
+            dependencySummary,
+            target: summarizeCompanyForAudit(companyData),
+        },
+    });
+
+    return {success: true, message: 'Empresa excluída com sucesso.'};
+});
+
+exports.softDeleteCampaign = functions.https.onCall(async (data, context) => {
+    const actorUid = ensureAuthenticated(context);
+    const companyId = data.companyId;
+    const campaignId = data.campaignId;
+
+    if (!companyId || !campaignId) {
+        throw new functions.https.HttpsError(
+            'invalid-argument',
+            'companyId e campaignId são obrigatórios.'
+        );
+    }
+
+    const actor = await getActorDetails(actorUid);
+    const campaignRef = db.collection('empresas')
+        .doc(companyId)
+        .collection('campanhas')
+        .doc(campaignId);
+    const campaignDoc = await campaignRef.get();
+
+    if (!campaignDoc.exists) {
+        throw new functions.https.HttpsError('not-found', 'Campanha não encontrada.');
+    }
+
+    const campaignData = campaignDoc.data() || {};
+    if (!isActiveRecord(campaignData)) {
+        return {success: true, message: 'Campanha já estava excluída logicamente.'};
+    }
+
+    const [formsSnapshot, leadsSnapshot] = await Promise.all([
+        campaignRef.collection('forms').get(),
+        campaignRef.collection('leads').limit(1).get(),
+    ]);
+
+    const activeForms = formsSnapshot.docs
+        .filter((doc) => isActiveRecord(doc.data()))
+        .length;
+    const hasLeads = !leadsSnapshot.empty;
+
+    if (activeForms > 0 || hasLeads) {
+        await writeAuditLog({
+            action: 'soft_delete_blocked',
+            entityType: 'campaign',
+            entityId: campaignId,
+            status: 'blocked',
+            actorUid,
+            actor,
+            companyId,
+            message: 'Exclusão da campanha bloqueada por dependências ativas.',
+            metadata: {
+                activeForms,
+                hasLeads,
+                target: summarizeCampaignForAudit(campaignData, campaignId),
+            },
+        });
+
+        throw new functions.https.HttpsError(
+            'failed-precondition',
+            'Não é possível excluir esta campanha porque ela ainda possui formulários ou leads vinculados.'
+        );
+    }
+
+    await campaignRef.update(buildSoftDeletePayload(actorUid, actor.actorName));
+
+    await writeAuditLog({
+        action: 'soft_delete',
+        entityType: 'campaign',
+        entityId: campaignId,
+        actorUid,
+        actor,
+        companyId,
+        message: 'Campanha marcada como excluída logicamente.',
+        metadata: {
+            target: summarizeCampaignForAudit(campaignData, campaignId),
+        },
+    });
+
+    return {success: true, message: 'Campanha excluída com sucesso.'};
+});
+
+exports.softDeleteForm = functions.https.onCall(async (data, context) => {
+    const actorUid = ensureAuthenticated(context);
+    const companyId = data.companyId;
+    const campaignId = data.campaignId;
+    const formId = data.formId;
+
+    if (!companyId || !campaignId || !formId) {
+        throw new functions.https.HttpsError(
+            'invalid-argument',
+            'companyId, campaignId e formId são obrigatórios.'
+        );
+    }
+
+    const actor = await getActorDetails(actorUid);
+    const formRef = db.collection('empresas')
+        .doc(companyId)
+        .collection('campanhas')
+        .doc(campaignId)
+        .collection('forms')
+        .doc(formId);
+    const formDoc = await formRef.get();
+
+    if (!formDoc.exists) {
+        throw new functions.https.HttpsError('not-found', 'Formulário não encontrado.');
+    }
+
+    const formData = formDoc.data() || {};
+    if (!isActiveRecord(formData)) {
+        return {success: true, message: 'Formulário já estava excluído logicamente.'};
+    }
+
+    await formRef.update(buildSoftDeletePayload(actorUid, actor.actorName));
+
+    await writeAuditLog({
+        action: 'soft_delete',
+        entityType: 'form',
+        entityId: formId,
+        actorUid,
+        actor,
+        companyId,
+        message: 'Formulário marcado como excluído logicamente.',
+        metadata: {
+            target: summarizeFormForAudit(formData, formId),
+        },
+    });
+
+    return {success: true, message: 'Formulário excluído com sucesso.'};
+});
+
+exports.deleteUser = functions.https.onCall(softDeleteUserCallable);

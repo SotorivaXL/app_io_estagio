@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+
 import 'package:app_io/auth/guard/auth_guard.dart';
 import 'package:app_io/auth/login/login_page.dart';
 import 'package:app_io/auth/providers/auth_provider.dart';
@@ -14,25 +15,27 @@ import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
-import 'firebase_options.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
 
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
+import 'firebase_options.dart';
+
+final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
+    FlutterLocalNotificationsPlugin();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  /// Solicita a permissão de rastreamento antes de tudo
+  // Solicita a permissao de rastreamento antes de tudo.
   if (!kIsWeb && Platform.isIOS) {
     await _forceAppTrackingPermission();
   }
 
-  // Inicialize o Firebase
+  // Inicialize o Firebase.
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );
@@ -41,7 +44,7 @@ void main() async {
     persistenceEnabled: false,
   );
 
-  // Inicialize o serviço de conectividade
+  // Inicialize o servico de conectividade.
   final connectivityService = ConnectivityService();
   connectivityService.initialize();
 
@@ -51,7 +54,7 @@ void main() async {
     ]);
   }
 
-  // Inicialize o Flutter Local Notifications
+  // Inicialize o Flutter Local Notifications.
   await initializeLocalNotifications();
 
   runApp(
@@ -66,30 +69,35 @@ void main() async {
 }
 
 Future<void> _forceAppTrackingPermission() async {
-  print('Solicitando permissão de rastreamento...');
+  print('Solicitando permissao de rastreamento...');
   var status = await AppTrackingTransparency.trackingAuthorizationStatus;
 
-  // Força a exibição se a permissão não foi decidida
+  // Forca a exibicao se a permissao nao foi decidida.
   while (status == TrackingStatus.notDetermined) {
     status = await AppTrackingTransparency.requestTrackingAuthorization();
-    print('Status da permissão ATT: $status');
+    print('Status da permissao ATT: $status');
   }
 }
 
 Future<void> initializeLocalNotifications() async {
-  // Configuração para Android
-  const AndroidInitializationSettings androidSettings = AndroidInitializationSettings('@mipmap/ic_launcher');
+  const AndroidInitializationSettings androidSettings =
+      AndroidInitializationSettings('@mipmap/ic_launcher');
+  const DarwinInitializationSettings iosSettings =
+      DarwinInitializationSettings();
+  const WindowsInitializationSettings windowsSettings =
+      WindowsInitializationSettings(
+        appName: 'IO Connect',
+        appUserModelId: 'com.ioconnect.app_io',
+        guid: '22f7c8d5-8c19-4eb4-9d0d-7d3d2d5e0b21',
+      );
 
-  // Configuração para iOS
-  const DarwinInitializationSettings iosSettings = DarwinInitializationSettings();
-
-  // Configuração geral
   const InitializationSettings settings = InitializationSettings(
     android: androidSettings,
     iOS: iosSettings,
+    windows: windowsSettings,
   );
 
-  await flutterLocalNotificationsPlugin.initialize(settings);
+  await flutterLocalNotificationsPlugin.initialize(settings: settings);
 }
 
 class MyApp extends StatefulWidget {
@@ -104,7 +112,6 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
 
-    // Inicialize o FirebaseMessaging
     _initializeFirebaseMessaging();
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -115,31 +122,36 @@ class _MyAppState extends State<MyApp> {
     try {
       _firebaseMessaging = FirebaseMessaging.instance;
 
-      // Solicitar permissão no iOS
+      // Solicitar permissao no iOS.
       if (!kIsWeb && Platform.isIOS) {
-        NotificationSettings settings = await _firebaseMessaging!.requestPermission(
-          alert: true,
-          badge: true,
-          sound: true,
+        NotificationSettings settings =
+            await _firebaseMessaging!.requestPermission(
+              alert: true,
+              badge: true,
+              sound: true,
+            );
+        print(
+          'Permissoes de notificacao: ${settings.authorizationStatus}',
         );
-        print('Permissões de notificação: ${settings.authorizationStatus}');
       }
 
-      // Obter o token FCM e salvá-lo no Firestore
+      // Obter o token FCM e salva-lo no Firestore.
       _firebaseMessaging!.getToken().then((token) {
         if (token != null) {
           _saveTokenToFirestore(token);
         }
       });
 
-      // Escutar atualizações de token
+      // Escutar atualizacoes de token.
       _firebaseMessaging!.onTokenRefresh.listen((newToken) {
         _saveTokenToFirestore(newToken);
       });
 
-      // Escutar notificações no foreground
+      // Escutar notificacoes no foreground.
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        print('Mensagem recebida no foreground: ${message.notification?.title}');
+        print(
+          'Mensagem recebida no foreground: ${message.notification?.title}',
+        );
         if (message.notification != null) {
           _showNotification(
             message.notification!.title,
@@ -149,10 +161,10 @@ class _MyAppState extends State<MyApp> {
         }
       });
 
-      // Notificações quando o app é aberto a partir de uma notificação
+      // Notificacoes quando o app e aberto a partir de uma notificacao.
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        print('Notificação clicada: ${message.data}');
-        // Lógica ao abrir o app a partir da notificação
+        print('Notificacao clicada: ${message.data}');
+        // Logica ao abrir o app a partir da notificacao.
       });
     } catch (e) {
       print('Erro ao inicializar FirebaseMessaging: $e');
@@ -163,21 +175,28 @@ class _MyAppState extends State<MyApp> {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final user = authProvider.user;
     if (user != null) {
-      final userDoc = FirebaseFirestore.instance.collection('users').doc(user.uid);
+      final userDoc =
+          FirebaseFirestore.instance.collection('users').doc(user.uid);
       await userDoc.update({'fcmToken': token});
       print('Token atualizado no Firestore: $token');
     }
   }
 
-  void _showNotification(String? title, String? body, Map<String, dynamic> payload) {
-    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-      'high_importance_channel',
-      'Notificações importantes',
-      importance: Importance.max,
-      priority: Priority.high,
-    );
+  void _showNotification(
+    String? title,
+    String? body,
+    Map<String, dynamic> payload,
+  ) {
+    const AndroidNotificationDetails androidDetails =
+        AndroidNotificationDetails(
+          'high_importance_channel',
+          'Notificacoes importantes',
+          importance: Importance.max,
+          priority: Priority.high,
+        );
 
-    const DarwinNotificationDetails iosDetails = DarwinNotificationDetails();
+    const DarwinNotificationDetails iosDetails =
+        DarwinNotificationDetails();
 
     const NotificationDetails platformDetails = NotificationDetails(
       android: androidDetails,
@@ -185,10 +204,10 @@ class _MyAppState extends State<MyApp> {
     );
 
     flutterLocalNotificationsPlugin.show(
-      0, // ID da notificação
-      title, // Título
-      body, // Corpo
-      platformDetails,
+      id: 0,
+      title: title,
+      body: body,
+      notificationDetails: platformDetails,
       payload: payload.toString(),
     );
   }
@@ -207,8 +226,8 @@ class _MyAppState extends State<MyApp> {
         GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: [
-        const Locale('en', ''), // Inglês
-        const Locale('pt', 'BR'), // Português Brasil
+        const Locale('en', ''),
+        const Locale('pt', 'BR'),
       ],
       home: SplashScreen(),
       routes: {
@@ -228,7 +247,7 @@ class _MyAppState extends State<MyApp> {
               title: Text('Erro 404'),
             ),
             body: Center(
-              child: Text('Página não encontrada!'),
+              child: Text('Pagina nao encontrada!'),
             ),
           ),
         );

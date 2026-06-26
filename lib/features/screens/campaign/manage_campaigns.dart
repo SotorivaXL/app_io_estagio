@@ -6,8 +6,18 @@ import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner
 import 'package:app_io/util/CustomWidgets/CustomTabBar/custom_tabBar.dart';
 import 'package:app_io/util/utils.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
+class _CampaignDeleteBlockedException implements Exception {
+  final String message;
+
+  const _CampaignDeleteBlockedException(this.message);
+
+  @override
+  String toString() => message;
+}
 
 class ManageCampaigns extends StatefulWidget {
   @override
@@ -25,8 +35,10 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
   Map<String, dynamic>? empresaDocData;
   List<Map<String, dynamic>> campanhas = [];
 
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _userDocSubscription;
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _campanhasSubscription;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+      _userDocSubscription;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _campanhasSubscription;
 
   @override
   void initState() {
@@ -78,20 +90,24 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
         if (userDoc.data()!.containsKey('createdBy')) {
           companyId = userDoc['createdBy'];
           empresaDocData = (await FirebaseFirestore.instance
-              .collection('empresas')
-              .doc(companyId)
-              .get())
+                  .collection('empresas')
+                  .doc(companyId)
+                  .get())
               .data();
 
           if (empresaDocData == null) {
-            showErrorDialog(context, 'Empresa relacionada não encontrada.', 'Erro');
+            showErrorDialog(
+                context, 'Empresa relacionada não encontrada.', 'Erro');
             setState(() {
               isLoading = false;
             });
             return;
           }
         } else {
-          showErrorDialog(context, 'Campo "createdBy" não encontrado no documento do usuário.', 'Erro');
+          showErrorDialog(
+              context,
+              'Campo "createdBy" não encontrado no documento do usuário.',
+              'Erro');
           setState(() {
             isLoading = false;
           });
@@ -109,7 +125,10 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
           companyId = user.uid;
           empresaDocData = userDoc.data();
         } else {
-          showErrorDialog(context, 'Usuário não é "user" nem "empresa". Documento não encontrado.', 'Erro');
+          showErrorDialog(
+              context,
+              'Usuário não é "user" nem "empresa". Documento não encontrado.',
+              'Erro');
           setState(() {
             isLoading = false;
           });
@@ -119,10 +138,10 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
 
       // Agora, companyId está definido. Verifica permissões.
       _listenToUserDocument();
-
     } catch (e) {
       print("Erro ao determinar usuário e carregar campanhas: $e");
-      showErrorDialog(context, 'Erro ao determinar usuário e carregar campanhas.', 'Erro');
+      showErrorDialog(
+          context, 'Erro ao determinar usuário e carregar campanhas.', 'Erro');
       setState(() {
         isLoading = false;
       });
@@ -146,7 +165,8 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
       if (empresaDoc.exists) {
         _updatePermissions(empresaDoc);
       } else {
-        showErrorDialog(context, 'Documento da empresa não encontrado.', 'Erro');
+        showErrorDialog(
+            context, 'Documento da empresa não encontrado.', 'Erro');
         setState(() {
           isLoading = false;
         });
@@ -182,7 +202,8 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
                 padding: EdgeInsets.all(16.0),
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.background,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20.0)),
+                  borderRadius:
+                      BorderRadius.vertical(top: Radius.circular(20.0)),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -213,7 +234,8 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
                       },
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Theme.of(context).colorScheme.primary,
-                        padding: EdgeInsets.symmetric(horizontal: 32, vertical: 12),
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 32, vertical: 12),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(20.0),
                         ),
@@ -256,7 +278,9 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
         .collection('campanhas')
         .snapshots()
         .listen((snapshot) {
-      List<Map<String, dynamic>> updatedCampanhas = snapshot.docs.map((doc) {
+      List<Map<String, dynamic>> updatedCampanhas = snapshot.docs
+          .where((doc) => doc.data()['isDeleted'] != true)
+          .map((doc) {
         return {
           'id': doc.id,
           'nome_campanha': doc['nome_campanha'] ?? 'Nome não disponível',
@@ -271,18 +295,115 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
   }
 
   Future<void> deleteCampaign(String campanhaId) async {
+    if (companyId == null) {
+      showErrorDialog(context, "Empresa não encontrada.", "Erro");
+      return;
+    }
+
     try {
-      await FirebaseFirestore.instance
-          .collection('empresas')
-          .doc(companyId)
-          .collection('campanhas')
-          .doc(campanhaId)
-          .delete();
-      showErrorDialog(context, "Campanha excluída com sucesso!", "Sucesso");
+      final callable =
+          FirebaseFunctions.instance.httpsCallable('softDeleteCampaign');
+      final result = await callable.call(<String, dynamic>{
+        'companyId': companyId,
+        'campaignId': campanhaId,
+      });
+
+      final resultData = Map<String, dynamic>.from(result.data as Map);
+      if (!mounted) return;
+      showErrorDialog(
+        context,
+        resultData['message']?.toString() ?? "Campanha excluída com sucesso!",
+        "Sucesso",
+      );
+    } on FirebaseFunctionsException catch (e) {
+      debugPrint(
+          'Erro ao excluir campanha via Cloud Function: ${e.code} - ${e.message}');
+
+      if (_shouldFallbackToFirestoreDelete(e)) {
+        try {
+          await _softDeleteCampaignDirectly(campanhaId);
+          if (!mounted) return;
+          showErrorDialog(
+            context,
+            "Campanha excluida com sucesso!",
+            "Sucesso",
+          );
+          return;
+        } on _CampaignDeleteBlockedException catch (fallbackError) {
+          if (!mounted) return;
+          showErrorDialog(context, fallbackError.message, "Erro");
+          return;
+        } catch (fallbackError) {
+          debugPrint('Erro ao excluir campanha diretamente: $fallbackError');
+        }
+      }
+
+      if (!mounted) return;
+      showErrorDialog(
+          context, e.message ?? "Erro ao excluir campanha.", "Erro");
     } catch (e) {
-      print('Erro ao excluir campanha: $e');
+      debugPrint('Erro ao excluir campanha: $e');
+      if (!mounted) return;
       showErrorDialog(context, "Erro ao excluir campanha.", "Erro");
     }
+  }
+
+  bool _shouldFallbackToFirestoreDelete(FirebaseFunctionsException error) {
+    final message = (error.message ?? '').toLowerCase();
+    return error.code == 'internal' ||
+        error.code == 'unknown' ||
+        error.code == 'not-found' ||
+        error.code == 'unimplemented' ||
+        error.code == 'unavailable' ||
+        message.contains('not_found') ||
+        message.contains('not found') ||
+        message.contains('function was not found');
+  }
+
+  bool _isActiveRecord(Map<String, dynamic> data) {
+    return data['isDeleted'] != true;
+  }
+
+  Future<void> _softDeleteCampaignDirectly(String campanhaId) async {
+    final currentCompanyId = companyId;
+    if (currentCompanyId == null) {
+      throw const _CampaignDeleteBlockedException("Empresa nao encontrada.");
+    }
+
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final campaignRef = FirebaseFirestore.instance
+        .collection('empresas')
+        .doc(currentCompanyId)
+        .collection('campanhas')
+        .doc(campanhaId);
+
+    final campaignDoc = await campaignRef.get();
+    if (!campaignDoc.exists) {
+      throw const _CampaignDeleteBlockedException("Campanha nao encontrada.");
+    }
+
+    final campaignData = campaignDoc.data();
+    if (campaignData != null && !_isActiveRecord(campaignData)) {
+      return;
+    }
+
+    final formsSnapshot = await campaignRef.collection('forms').get();
+    final leadsSnapshot = await campaignRef.collection('leads').limit(1).get();
+    final activeForms =
+        formsSnapshot.docs.where((doc) => _isActiveRecord(doc.data())).length;
+
+    if (activeForms > 0 || leadsSnapshot.docs.isNotEmpty) {
+      throw const _CampaignDeleteBlockedException(
+        "Nao e possivel excluir esta campanha porque ela ainda possui formularios ou leads vinculados.",
+      );
+    }
+
+    await campaignRef.update({
+      'isDeleted': true,
+      'deletedAt': FieldValue.serverTimestamp(),
+      'deletedByUid': authProvider.user?.uid ?? '',
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
   }
 
   void _showDeleteConfirmationDialog(String campanhaId) {
@@ -318,14 +439,13 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
       context,
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) => page,
-        transitionsBuilder:
-            (context, animation, secondaryAnimation, child) {
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
           const begin = Offset(0.0, 1.0); // Começa de baixo para cima
           const end = Offset.zero;
           const curve = Curves.easeInOut; // Animação suave
 
-          final tween = Tween(begin: begin, end: end)
-              .chain(CurveTween(curve: curve));
+          final tween =
+              Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
           final offsetAnimation = animation.drive(tween);
 
           return SlideTransition(
@@ -398,7 +518,9 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
                                   children: [
                                     Icon(
                                       Icons.arrow_back_ios_new,
-                                      color: Theme.of(context).colorScheme.onBackground,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onBackground,
                                       size: 18,
                                     ),
                                     const SizedBox(width: 4),
@@ -407,7 +529,9 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
                                       style: TextStyle(
                                         fontFamily: 'Poppins',
                                         fontSize: 14,
-                                        color: Theme.of(context).colorScheme.onSecondary,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
                                       ),
                                     ),
                                   ],
@@ -420,7 +544,8 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
                                   fontFamily: 'Poppins',
                                   fontSize: 22,
                                   fontWeight: FontWeight.w700,
-                                  color: Theme.of(context).colorScheme.onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                               ),
                             ],
@@ -459,189 +584,223 @@ class _ManageCampaignsState extends State<ManageCampaigns> {
             body: SafeArea(
               child: isDesktop
                   ? Align(
-                alignment: Alignment.topCenter,
-                child: Container(
-                  constraints: BoxConstraints(maxWidth: 1850),
-                  padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 20),
-                      Expanded(
-                        child: campanhas.isEmpty
-                            ? Center(
-                          child: Text(
-                            'Nenhuma campanha encontrada.',
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 18,
-                              color: Theme.of(context).colorScheme.onSecondary,
-                            ),
-                          ),
-                        )
-                            : ListView.builder(
-                          controller: _scrollController,
-                          itemCount: campanhas.length,
-                          itemBuilder: (context, index) {
-                            final campanha = campanhas[index];
-                            return Card(
-                              elevation: 4,
-                              color: Theme.of(context).colorScheme.secondary,
-                              margin: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                              child: ListTile(
-                                title: Text(
-                                  campanha['nome_campanha'] ?? 'Campanha sem nome',
-                                  style: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w600,
-                                    color: Theme.of(context).colorScheme.onSecondary,
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  campanha['descricao'] ?? 'Descrição não disponível',
-                                  style: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontWeight: FontWeight.w400,
-                                    fontSize: 16,
-                                    color: Theme.of(context).colorScheme.onSecondary,
-                                  ),
-                                ),
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.edit,
-                                        color: Theme.of(context).colorScheme.onSecondary,
+                      alignment: Alignment.topCenter,
+                      child: Container(
+                        constraints: BoxConstraints(maxWidth: 1850),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: 24.0, vertical: 16.0),
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 20),
+                            Expanded(
+                              child: campanhas.isEmpty
+                                  ? Center(
+                                      child: Text(
+                                        'Nenhuma campanha encontrada.',
+                                        style: TextStyle(
+                                          fontFamily: 'Poppins',
+                                          fontSize: 18,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSecondary,
+                                        ),
                                       ),
-                                      onPressed: () {
-                                        Navigator.push(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (context) => EditCampaignPage(
-                                              empresaId: companyId!,
-                                              campanhaId: campanha['id'],
+                                    )
+                                  : ListView.builder(
+                                      controller: _scrollController,
+                                      itemCount: campanhas.length,
+                                      itemBuilder: (context, index) {
+                                        final campanha = campanhas[index];
+                                        return Card(
+                                          elevation: 4,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .secondary,
+                                          margin: EdgeInsets.symmetric(
+                                              horizontal: 16.0, vertical: 8.0),
+                                          child: ListTile(
+                                            title: Text(
+                                              campanha['nome_campanha'] ??
+                                                  'Campanha sem nome',
+                                              style: TextStyle(
+                                                fontFamily: 'Poppins',
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.w600,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSecondary,
+                                              ),
+                                            ),
+                                            subtitle: Text(
+                                              campanha['descricao'] ??
+                                                  'Descrição não disponível',
+                                              style: TextStyle(
+                                                fontFamily: 'Poppins',
+                                                fontWeight: FontWeight.w400,
+                                                fontSize: 16,
+                                                color: Theme.of(context)
+                                                    .colorScheme
+                                                    .onSecondary,
+                                              ),
+                                            ),
+                                            trailing: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                IconButton(
+                                                  icon: Icon(
+                                                    Icons.edit,
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onSecondary,
+                                                  ),
+                                                  onPressed: () {
+                                                    Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (context) =>
+                                                            EditCampaignPage(
+                                                          empresaId: companyId!,
+                                                          campanhaId:
+                                                              campanha['id'],
+                                                        ),
+                                                      ),
+                                                    ).then((value) {
+                                                      if (value == true) {
+                                                        setState(() {});
+                                                      }
+                                                    });
+                                                  },
+                                                  tooltip: 'Editar Campanha',
+                                                ),
+                                                IconButton(
+                                                  icon: Icon(
+                                                    Icons.delete,
+                                                    color: Colors.red,
+                                                  ),
+                                                  onPressed: () {
+                                                    _showDeleteConfirmationDialog(
+                                                        campanha['id']);
+                                                  },
+                                                  tooltip: 'Excluir Campanha',
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                        ).then((value) {
-                                          if (value == true) {
-                                            setState(() {});
-                                          }
-                                        });
+                                        );
                                       },
-                                      tooltip: 'Editar Campanha',
                                     ),
-                                    IconButton(
-                                      icon: Icon(
-                                        Icons.delete,
-                                        color: Colors.red,
-                                      ),
-                                      onPressed: () {
-                                        _showDeleteConfirmationDialog(campanha['id']);
-                                      },
-                                      tooltip: 'Excluir Campanha',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              )
+                    )
                   : Container(
-                padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
-                child: Column(
-                  children: [
-                    const SizedBox(height: 10),
-                    Expanded(
-                      child: campanhas.isEmpty
-                          ? Center(
-                        child: Text(
-                          'Nenhuma campanha encontrada.',
-                          style: TextStyle(
-                            fontFamily: 'Poppins',
-                            fontSize: 16,
-                            color: Theme.of(context).colorScheme.onSecondary,
-                          ),
-                        ),
-                      )
-                          : ListView.builder(
-                        controller: _scrollController,
-                        itemCount: campanhas.length,
-                        itemBuilder: (context, index) {
-                          final campanha = campanhas[index];
-                          return Card(
-                            elevation: 4,
-                            color: Theme.of(context).colorScheme.secondary,
-                            margin: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-                            child: ListTile(
-                              title: Text(
-                                campanha['nome_campanha'] ?? 'Campanha sem nome',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: Theme.of(context).colorScheme.onSecondary,
-                                ),
-                              ),
-                              subtitle: Text(
-                                campanha['descricao'] ?? 'Descrição não disponível',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontWeight: FontWeight.w400,
-                                  fontSize: 14,
-                                  color: Theme.of(context).colorScheme.onSecondary,
-                                ),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.edit,
-                                      color: Theme.of(context).colorScheme.onSecondary,
+                      padding: EdgeInsets.symmetric(
+                          horizontal: 16.0, vertical: 16.0),
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 10),
+                          Expanded(
+                            child: campanhas.isEmpty
+                                ? Center(
+                                    child: Text(
+                                      'Nenhuma campanha encontrada.',
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontSize: 16,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
                                     ),
-                                    onPressed: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => EditCampaignPage(
-                                            empresaId: companyId!,
-                                            campanhaId: campanha['id'],
+                                  )
+                                : ListView.builder(
+                                    controller: _scrollController,
+                                    itemCount: campanhas.length,
+                                    itemBuilder: (context, index) {
+                                      final campanha = campanhas[index];
+                                      return Card(
+                                        elevation: 4,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .secondary,
+                                        margin: EdgeInsets.symmetric(
+                                            horizontal: 16.0, vertical: 8.0),
+                                        child: ListTile(
+                                          title: Text(
+                                            campanha['nome_campanha'] ??
+                                                'Campanha sem nome',
+                                            style: TextStyle(
+                                              fontFamily: 'Poppins',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSecondary,
+                                            ),
+                                          ),
+                                          subtitle: Text(
+                                            campanha['descricao'] ??
+                                                'Descrição não disponível',
+                                            style: TextStyle(
+                                              fontFamily: 'Poppins',
+                                              fontWeight: FontWeight.w400,
+                                              fontSize: 14,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSecondary,
+                                            ),
+                                          ),
+                                          trailing: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.edit,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSecondary,
+                                                ),
+                                                onPressed: () {
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (context) =>
+                                                          EditCampaignPage(
+                                                        empresaId: companyId!,
+                                                        campanhaId:
+                                                            campanha['id'],
+                                                      ),
+                                                    ),
+                                                  ).then((value) {
+                                                    if (value == true) {
+                                                      setState(() {});
+                                                    }
+                                                  });
+                                                },
+                                                tooltip: 'Editar Campanha',
+                                              ),
+                                              IconButton(
+                                                icon: Icon(
+                                                  Icons.delete,
+                                                  color: Colors.red,
+                                                ),
+                                                onPressed: () {
+                                                  _showDeleteConfirmationDialog(
+                                                      campanha['id']);
+                                                },
+                                                tooltip: 'Excluir Campanha',
+                                              ),
+                                            ],
                                           ),
                                         ),
-                                      ).then((value) {
-                                        if (value == true) {
-                                          setState(() {});
-                                        }
-                                      });
+                                      );
                                     },
-                                    tooltip: 'Editar Campanha',
                                   ),
-                                  IconButton(
-                                    icon: Icon(
-                                      Icons.delete,
-                                      color: Colors.red,
-                                    ),
-                                    onPressed: () {
-                                      _showDeleteConfirmationDialog(campanha['id']);
-                                    },
-                                    tooltip: 'Excluir Campanha',
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              ),
             ),
           ),
         ),

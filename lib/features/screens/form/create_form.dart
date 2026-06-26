@@ -1,3 +1,4 @@
+import 'package:app_io/auth/providers/auth_provider.dart';
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
 import 'package:app_io/util/utils.dart';
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:app_io/util/services/firestore_service.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
 import 'dart:ui';
 
 class CreateForm extends StatefulWidget {
@@ -41,8 +43,12 @@ class _CreateFormState extends State<CreateForm> {
   final FirestoreService _firestoreService = FirestoreService();
   String? _selectedEmpresaId;
   String? _selectedCampanhaId;
+  String? _currentEmpresaId;
   List<Map<String, dynamic>> _empresas = [];
   List<Map<String, dynamic>> _campanhas = [];
+  bool _isDevAccount = false;
+  bool _hasFormAccess = false;
+  bool _isLoadingCompanyContext = true;
   bool _isLoading = false;
 
   double _scrollOffset = 0.0;
@@ -66,18 +72,108 @@ class _CreateFormState extends State<CreateForm> {
   @override
   void initState() {
     super.initState();
-    _loadEmpresas();
+    _loadCompanyContext();
   }
 
-  Future<void> _loadEmpresas() async {
+  Future<void> _loadCompanyContext() async {
+    setState(() {
+      _isLoadingCompanyContext = true;
+    });
+
     try {
-      List<Map<String, dynamic>> empresas =
-          await _firestoreService.getEmpresas();
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final user = authProvider.user;
+
+      if (user == null) {
+        showErrorDialog(context, 'Usuário não está autenticado.', 'Erro');
+        return;
+      }
+
+      var userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      DocumentSnapshot<Map<String, dynamic>> empresaDoc;
+      String empresaId;
+      bool hasFormAccess;
+
+      if (userDoc.exists) {
+        hasFormAccess = userDoc.data()?['criarForm'] ?? false;
+        final createdBy = userDoc.data()?['createdBy'] as String?;
+        if (createdBy == null || createdBy.isEmpty) {
+          showErrorDialog(
+            context,
+            'Empresa do usuário não encontrada.',
+            'Erro',
+          );
+          return;
+        }
+        empresaId = createdBy;
+        empresaDoc = await FirebaseFirestore.instance
+            .collection('empresas')
+            .doc(createdBy)
+            .get();
+      } else {
+        empresaId = user.uid;
+        empresaDoc = await FirebaseFirestore.instance
+            .collection('empresas')
+            .doc(user.uid)
+            .get();
+        hasFormAccess = empresaDoc.data()?['criarForm'] ?? false;
+      }
+
+      if (!empresaDoc.exists) {
+        showErrorDialog(context, 'Empresa não encontrada.', 'Erro');
+        return;
+      }
+
+      if (!hasFormAccess) {
+        setState(() {
+          _currentEmpresaId = empresaId;
+          _hasFormAccess = false;
+        });
+        showErrorDialog(
+          context,
+          'Voce nao tem permissao para criar formularios.',
+          'Atencao',
+        );
+        return;
+      }
+
+      final empresaData = empresaDoc.data();
+      final isDevAccount = empresaData?['isDevAccount'] ?? false;
+      final empresaName =
+          empresaData?['NomeEmpresa'] as String? ?? 'Nome não disponível';
+      final empresas = isDevAccount
+          ? await _firestoreService.getEmpresas()
+          : [
+              {
+                'id': empresaId,
+                'NomeEmpresa': empresaName,
+              },
+            ];
+      final campanhas = isDevAccount
+          ? <Map<String, dynamic>>[]
+          : await _firestoreService.getCampanhas(empresaId);
+
       setState(() {
+        _currentEmpresaId = empresaId;
+        _hasFormAccess = true;
+        _isDevAccount = isDevAccount;
         _empresas = empresas;
+        _campanhas = campanhas;
+        _selectedEmpresaId = isDevAccount ? null : empresaId;
+        _selectedCampanhaId = null;
       });
     } catch (e) {
-      showErrorDialog(context, 'Erro ao carregar empresas', 'Erro');
+      showErrorDialog(context, 'Erro ao carregar empresas.', 'Erro');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoadingCompanyContext = false;
+        });
+      }
     }
   }
 
@@ -94,9 +190,34 @@ class _CreateFormState extends State<CreateForm> {
     }
   }
 
+  Future<bool> _userCanManageForms() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final user = authProvider.user;
+
+    if (user == null) {
+      return false;
+    }
+
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .get();
+
+    if (userDoc.exists) {
+      return userDoc.data()?['criarForm'] ?? false;
+    }
+
+    final empresaDoc = await FirebaseFirestore.instance
+        .collection('empresas')
+        .doc(user.uid)
+        .get();
+
+    return empresaDoc.data()?['criarForm'] ?? false;
+  }
+
   void _clearForm() {
     setState(() {
-      _selectedEmpresaId = null;
+      _selectedEmpresaId = _isDevAccount ? null : _currentEmpresaId;
       _selectedCampanhaId = null;
       _fields.clear();
       _redirectUrlController.clear();
@@ -104,10 +225,273 @@ class _CreateFormState extends State<CreateForm> {
     });
   }
 
+  InputDecoration _buildInputDecoration({
+    required BuildContext context,
+    required String labelText,
+    String? hintText,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      labelStyle: TextStyle(
+        fontFamily: 'Poppins',
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSecondary,
+      ),
+      hintStyle: TextStyle(
+        fontFamily: 'Poppins',
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        color: Theme.of(context).colorScheme.onSecondary.withOpacity(0.75),
+      ),
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18),
+      filled: true,
+      fillColor: Theme.of(context).colorScheme.background,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+    );
+  }
+
+  BoxDecoration _buildColorSwatchDecoration(BuildContext context, Color color) {
+    final borderColor = Theme.of(context).brightness == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+
+    return BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: borderColor,
+        width: 1,
+      ),
+    );
+  }
+
+  Color _colorPickerConfirmForegroundColor(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? Theme.of(context).colorScheme.outline
+        : Colors.white;
+  }
+
+  ButtonStyle _colorPickerConfirmButtonStyle(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ElevatedButton.styleFrom(
+      backgroundColor:
+          isDark ? Theme.of(context).colorScheme.primary : Colors.black,
+      foregroundColor: _colorPickerConfirmForegroundColor(context),
+    );
+  }
+
+  Widget _buildSectionCard({
+    required BuildContext context,
+    required Widget child,
+  }) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 1800),
+        child: Card(
+          color: Theme.of(context).colorScheme.secondary,
+          elevation: 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(isDesktop ? 24.0 : 18.0),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+    Widget? trailing,
+  }) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: isDesktop ? 22 : 18,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSecondary,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: isDesktop ? 14 : 13,
+                  height: 1.4,
+                  color: Theme.of(context).colorScheme.onSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (trailing != null) ...[
+          const SizedBox(width: 16),
+          trailing,
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFormSetupSection(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: _buildSectionCard(
+        context: context,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle(
+              context,
+              title: 'Configurações do formulário',
+              subtitle:
+                  'Escolha a empresa, a campanha e defina as informações principais do formulário.',
+            ),
+            const SizedBox(height: 24),
+            _buildDropdowns(context),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _formNameController,
+              decoration: _buildInputDecoration(
+                context: context,
+                labelText: 'Nome do formulário',
+                hintText: 'Ex: Captação de leads da campanha X',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _redirectUrlController,
+              keyboardType: TextInputType.url,
+              decoration: _buildInputDecoration(
+                context: context,
+                labelText: 'URL de redirecionamento',
+                hintText: 'https://seudominio.com/obrigado',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDynamicFieldsSection(BuildContext context) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: _buildSectionCard(
+        context: context,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle(
+              context,
+              title: 'Campos do formulário',
+              subtitle:
+                  'Adicione e organize os campos que farão parte do formulário. No primeiro clique, os campos padrão serão criados automaticamente.',
+            ),
+            const SizedBox(height: 20),
+            Align(
+              alignment:
+                  isDesktop ? Alignment.centerRight : Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: _addField,
+                icon: const Icon(Icons.add),
+                label: const Text('Adicionar campo'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.outline,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_fields.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.background,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'Nenhum campo foi adicionado ainda. Use "Adicionar campo" para começar.',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                ),
+              )
+            else
+              _buildDynamicFields(context),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     double appBarHeight = (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0);
     final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    if (_isLoadingCompanyContext) {
+      return ConnectivityBanner(
+        child: Scaffold(
+          backgroundColor: Theme.of(context).colorScheme.background,
+          body: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+
+    if (!_hasFormAccess) {
+      return ConnectivityBanner(
+        child: Scaffold(
+          backgroundColor: Theme.of(context).colorScheme.background,
+          body: Center(
+            child: Text(
+              'Voce nao tem permissao para acessar esta pagina.',
+              style: TextStyle(
+                fontFamily: 'Poppins',
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSecondary,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
 
     return ConnectivityBanner(
       child: GestureDetector(
@@ -168,14 +552,7 @@ class _CreateFormState extends State<CreateForm> {
                       ],
                     ),
                     // Botão de adicionar campo
-                    IconButton(
-                      icon: Icon(
-                        Icons.add,
-                        color: Theme.of(context).colorScheme.onBackground,
-                        size: 30,
-                      ),
-                      onPressed: _addField, // (B) MANTIVEMOS O MESMO NOME
-                    ),
+                    const SizedBox(width: 30),
                   ],
                 ),
               ),
@@ -190,125 +567,126 @@ class _CreateFormState extends State<CreateForm> {
                 mainAxisSize: MainAxisSize.max,
                 children: [
                   // Dropdowns
-                  _buildDropdowns(context),
-
-                  // Campo Nome do Formulário
-                  Padding(
-                    padding: const EdgeInsets.all(20.0),
-                    child: isDesktop
-                        ? Center(
-                            child: Container(
-                              constraints: BoxConstraints(maxWidth: 1800),
-                              // Largura máxima
-                              child: TextFormField(
-                                controller: _formNameController,
-                                decoration: InputDecoration(
-                                  hintText: 'Nome do Formulário',
-                                  hintStyle: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSecondary,
+                  _buildFormSetupSection(context),
+                  if (false) ...[
+                    // Campo Nome do Formulário
+                    Padding(
+                      padding: const EdgeInsets.all(20.0),
+                      child: isDesktop
+                          ? Center(
+                              child: Container(
+                                constraints: BoxConstraints(maxWidth: 1800),
+                                // Largura máxima
+                                child: TextFormField(
+                                  controller: _formNameController,
+                                  decoration: InputDecoration(
+                                    hintText: 'Nome do Formulário',
+                                    hintStyle: TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSecondary,
+                                    ),
+                                    contentPadding:
+                                        EdgeInsets.symmetric(horizontal: 20.0),
+                                    filled: true,
+                                    fillColor:
+                                        Theme.of(context).colorScheme.secondary,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide.none,
+                                    ),
                                   ),
-                                  contentPadding:
-                                      EdgeInsets.symmetric(horizontal: 20.0),
-                                  filled: true,
-                                  fillColor:
-                                      Theme.of(context).colorScheme.secondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide.none,
-                                  ),
+                                ),
+                              ),
+                            )
+                          : TextFormField(
+                              controller: _formNameController,
+                              decoration: InputDecoration(
+                                hintText: 'Nome do Formulário',
+                                hintStyle: TextStyle(
+                                  fontFamily: 'Poppins',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
+                                ),
+                                contentPadding:
+                                    EdgeInsets.symmetric(horizontal: 20.0),
+                                filled: true,
+                                fillColor:
+                                    Theme.of(context).colorScheme.secondary,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide.none,
                                 ),
                               ),
                             ),
-                          )
-                        : TextFormField(
-                            controller: _formNameController,
-                            decoration: InputDecoration(
-                              hintText: 'Nome do Formulário',
-                              hintStyle: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                                color:
-                                    Theme.of(context).colorScheme.onSecondary,
-                              ),
-                              contentPadding:
-                                  EdgeInsets.symmetric(horizontal: 20.0),
-                              filled: true,
-                              fillColor:
-                                  Theme.of(context).colorScheme.secondary,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          ),
-                  ),
+                    ),
 
-                  Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(20, 0, 20, 10),
-                    child: isDesktop
-                        ? Center(
-                            child: Container(
-                              constraints: BoxConstraints(maxWidth: 1800),
-                              // Largura máxima
-                              child: TextFormField(
-                                controller: _redirectUrlController,
-                                decoration: InputDecoration(
-                                  hintText: 'URL de Redirecionamento',
-                                  hintStyle: TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSecondary,
+                    Padding(
+                      padding: EdgeInsetsDirectional.fromSTEB(20, 0, 20, 10),
+                      child: isDesktop
+                          ? Center(
+                              child: Container(
+                                constraints: BoxConstraints(maxWidth: 1800),
+                                // Largura máxima
+                                child: TextFormField(
+                                  controller: _redirectUrlController,
+                                  decoration: InputDecoration(
+                                    hintText: 'URL de Redirecionamento',
+                                    hintStyle: TextStyle(
+                                      fontFamily: 'Poppins',
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSecondary,
+                                    ),
+                                    contentPadding:
+                                        EdgeInsets.symmetric(horizontal: 20.0),
+                                    filled: true,
+                                    fillColor:
+                                        Theme.of(context).colorScheme.secondary,
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide.none,
+                                    ),
                                   ),
-                                  contentPadding:
-                                      EdgeInsets.symmetric(horizontal: 20.0),
-                                  filled: true,
-                                  fillColor:
-                                      Theme.of(context).colorScheme.secondary,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide.none,
-                                  ),
+                                  keyboardType: TextInputType.url,
                                 ),
-                                keyboardType: TextInputType.url,
                               ),
+                            )
+                          : TextFormField(
+                              controller: _redirectUrlController,
+                              decoration: InputDecoration(
+                                hintText: 'URL de Redirecionamento',
+                                hintStyle: TextStyle(
+                                  fontFamily: 'Poppins',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
+                                ),
+                                contentPadding:
+                                    EdgeInsets.symmetric(horizontal: 20.0),
+                                filled: true,
+                                fillColor:
+                                    Theme.of(context).colorScheme.secondary,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                              keyboardType: TextInputType.url,
                             ),
-                          )
-                        : TextFormField(
-                            controller: _redirectUrlController,
-                            decoration: InputDecoration(
-                              hintText: 'URL de Redirecionamento',
-                              hintStyle: TextStyle(
-                                fontFamily: 'Poppins',
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
-                                color:
-                                    Theme.of(context).colorScheme.onSecondary,
-                              ),
-                              contentPadding:
-                                  EdgeInsets.symmetric(horizontal: 20.0),
-                              filled: true,
-                              fillColor:
-                                  Theme.of(context).colorScheme.secondary,
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                            keyboardType: TextInputType.url,
-                          ),
-                  ),
-                  const SizedBox(height: 15),
-                  // Campos dinâmicos
-                  _buildDynamicFields(context),
+                    ),
+                    const SizedBox(height: 15),
+                    // Campos dinâmicos
+                  ],
+                  _buildDynamicFieldsSection(context),
 
                   // Estilos do botão
                   _buildStyleOptions(context),
@@ -380,125 +758,138 @@ class _CreateFormState extends State<CreateForm> {
   Widget _buildDropdowns(BuildContext context) {
     final bool isDesktop = MediaQuery.of(context).size.width > 1024;
 
+    if (_isLoadingCompanyContext) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Column(
       children: [
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.max,
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
-                  child: isDesktop
-                      ? Center(
-                          child: Container(
-                            constraints: BoxConstraints(maxWidth: 1800),
-                            // Largura máxima
-                            child: DropdownButtonFormField<String>(
-                              value: _selectedEmpresaId,
-                              onChanged: (val) {
-                                setState(() {
-                                  _selectedEmpresaId = val;
-                                  _loadCampanhas(val!);
-                                });
-                              },
-                              items: _empresas.map((empresa) {
-                                return DropdownMenuItem<String>(
-                                  value: empresa['id'] as String?,
-                                  child: Text(
-                                    empresa['NomeEmpresa'] != null
-                                        ? empresa['NomeEmpresa'] as String
-                                        : 'Nome não disponível',
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 16,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
+        if (_isDevAccount)
+          Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.max,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
+                    child: isDesktop
+                        ? Center(
+                            child: Container(
+                              constraints: BoxConstraints(maxWidth: 1800),
+                              // Largura máxima
+                              child: DropdownButtonFormField<String>(
+                                value: _selectedEmpresaId,
+                                onChanged: (val) {
+                                  setState(() {
+                                    _selectedEmpresaId = val;
+                                    _loadCampanhas(val!);
+                                  });
+                                },
+                                items: _empresas.map((empresa) {
+                                  return DropdownMenuItem<String>(
+                                    value: empresa['id'] as String?,
+                                    child: Text(
+                                      empresa['NomeEmpresa'] != null
+                                          ? empresa['NomeEmpresa'] as String
+                                          : 'Nome não disponível',
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 16,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
                                     ),
+                                  );
+                                }).toList(),
+                                decoration: InputDecoration(
+                                  filled: true,
+                                  fillColor:
+                                      Theme.of(context).colorScheme.secondary,
+                                  contentPadding:
+                                      EdgeInsetsDirectional.fromSTEB(
+                                          20, 0, 20, 0),
+                                  border: UnderlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide.none,
                                   ),
-                                );
-                              }).toList(),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor:
-                                    Theme.of(context).colorScheme.secondary,
-                                contentPadding: EdgeInsetsDirectional.fromSTEB(
-                                    20, 0, 20, 0),
-                                border: UnderlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide.none,
                                 ),
-                              ),
-                              hint: Text(
-                                'Selecione a empresa...',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                  color:
-                                      Theme.of(context).colorScheme.onSecondary,
+                                hint: Text(
+                                  'Selecione a empresa...',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondary,
+                                  ),
                                 ),
+                                dropdownColor:
+                                    Theme.of(context).colorScheme.background,
                               ),
-                              dropdownColor:
-                                  Theme.of(context).colorScheme.background,
                             ),
-                          ),
-                        )
-                      : DropdownButtonFormField<String>(
-                          value: _selectedEmpresaId,
-                          onChanged: (val) {
-                            setState(() {
-                              _selectedEmpresaId = val;
-                              _loadCampanhas(val!);
-                            });
-                          },
-                          items: _empresas.map((empresa) {
-                            return DropdownMenuItem<String>(
-                              value: empresa['id'] as String?,
-                              child: Text(
-                                empresa['NomeEmpresa'] != null
-                                    ? empresa['NomeEmpresa'] as String
-                                    : 'Nome não disponível',
-                                style: TextStyle(
-                                  fontFamily: 'Poppins',
-                                  fontWeight: FontWeight.w500,
-                                  fontSize: 16,
-                                  color:
-                                      Theme.of(context).colorScheme.onSecondary,
+                          )
+                        : DropdownButtonFormField<String>(
+                            value: _selectedEmpresaId,
+                            onChanged: (val) {
+                              setState(() {
+                                _selectedEmpresaId = val;
+                                _loadCampanhas(val!);
+                              });
+                            },
+                            items: _empresas.map((empresa) {
+                              return DropdownMenuItem<String>(
+                                value: empresa['id'] as String?,
+                                child: Text(
+                                  empresa['NomeEmpresa'] != null
+                                      ? empresa['NomeEmpresa'] as String
+                                      : 'Nome não disponível',
+                                  style: TextStyle(
+                                    fontFamily: 'Poppins',
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 16,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondary,
+                                  ),
                                 ),
+                              );
+                            }).toList(),
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor:
+                                  Theme.of(context).colorScheme.secondary,
+                              contentPadding:
+                                  EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
+                              border: UnderlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide.none,
                               ),
-                            );
-                          }).toList(),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: Theme.of(context).colorScheme.secondary,
-                            contentPadding:
-                                EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
-                            border: UnderlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide.none,
                             ),
-                          ),
-                          hint: Text(
-                            'Selecione a empresa...',
-                            style: TextStyle(
-                              fontFamily: 'Poppins',
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: Theme.of(context).colorScheme.onSecondary,
+                            hint: Text(
+                              'Selecione a empresa...',
+                              style: TextStyle(
+                                fontFamily: 'Poppins',
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color:
+                                    Theme.of(context).colorScheme.onSecondary,
+                              ),
                             ),
+                            dropdownColor:
+                                Theme.of(context).colorScheme.background,
                           ),
-                          dropdownColor:
-                              Theme.of(context).colorScheme.background,
-                        ),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
           child: Row(
@@ -627,7 +1018,7 @@ class _CreateFormState extends State<CreateForm> {
     Widget buildFieldCard(int index) {
       final fieldData = _fields[index];
       return Card(
-        color: Theme.of(context).colorScheme.secondary,
+        color: Theme.of(context).colorScheme.background,
         elevation: 3,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(15),
@@ -636,8 +1027,26 @@ class _CreateFormState extends State<CreateForm> {
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
           child: Column(
             spacing: 10,
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                'Campo ${index + 1}',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSecondary,
+                ),
+              ),
+              if (fieldData.isLocked)
+                Text(
+                  'Campo padrão bloqueado',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                ),
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
@@ -652,7 +1061,10 @@ class _CreateFormState extends State<CreateForm> {
                             child: Text(
                               "Aviso: use '_' no lugar de espaço e letras minúsculas apenas.",
                               style: TextStyle(
-                                color: Colors.white, // Cor do texto
+                                color: Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : Colors.black,
                               ),
                             ),
                           ),
@@ -684,8 +1096,15 @@ class _CreateFormState extends State<CreateForm> {
                 ],
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.background,
-                  hintText: 'Nome do Campo',
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Nome do campo',
+                  hintText: 'ex: telefone_contato',
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
                   hintStyle: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 14,
@@ -705,8 +1124,15 @@ class _CreateFormState extends State<CreateForm> {
                 controller: fieldData.hintController,
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.background,
-                  hintText: 'Hint do Campo',
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Texto de apoio',
+                  hintText: 'Ex: Digite seu telefone',
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
                   hintStyle: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 14,
@@ -723,6 +1149,7 @@ class _CreateFormState extends State<CreateForm> {
               const SizedBox(height: 8),
               // DROPDOWN MÁSCARA
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 value: fieldData.mask,
                 onChanged: fieldData.isLocked
                     ? null
@@ -742,10 +1169,33 @@ class _CreateFormState extends State<CreateForm> {
                 ].map((maskOption) {
                   return DropdownMenuItem<String>(
                     value: maskOption['value'],
-                    child: Padding(
-                      padding: EdgeInsets.zero,
+                    child: Text(
+                      maskOption['label']!,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSecondary,
+                      ),
+                    ),
+                  );
+                }).toList(),
+                selectedItemBuilder: (context) {
+                  return [
+                    {'label': 'Nenhuma', 'value': ''},
+                    {'label': 'Telefone', 'value': 'phone'},
+                    {'label': 'CPF', 'value': 'cpf'},
+                    {'label': 'CNPJ', 'value': 'cnpj'},
+                    {'label': 'Data', 'value': 'date'},
+                    {'label': 'Email', 'value': 'email'},
+                  ].map((maskOption) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
                       child: Text(
                         maskOption['label']!,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                         style: TextStyle(
                           fontFamily: 'Poppins',
                           fontSize: 14,
@@ -753,13 +1203,21 @@ class _CreateFormState extends State<CreateForm> {
                           color: Theme.of(context).colorScheme.onSecondary,
                         ),
                       ),
-                    ),
-                  );
-                }).toList(),
+                    );
+                  }).toList();
+                },
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.background,
-                  hintText: 'Máscara',
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Máscara',
+                  hintText: 'Selecione o tipo de máscara',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
                   hintStyle: TextStyle(
                     fontFamily: 'Poppins',
                     fontSize: 12,
@@ -801,9 +1259,9 @@ class _CreateFormState extends State<CreateForm> {
                           child: Container(
                             width: 30,
                             height: 30,
-                            decoration: BoxDecoration(
-                              color: _fields[index].fieldStartColor,
-                              shape: BoxShape.circle,
+                            decoration: _buildColorSwatchDecoration(
+                              context,
+                              _fields[index].fieldStartColor,
                             ),
                           ),
                         ),
@@ -813,9 +1271,9 @@ class _CreateFormState extends State<CreateForm> {
                           child: Container(
                             width: 30,
                             height: 30,
-                            decoration: BoxDecoration(
-                              color: _fields[index].fieldEndColor,
-                              shape: BoxShape.circle,
+                            decoration: _buildColorSwatchDecoration(
+                              context,
+                              _fields[index].fieldEndColor,
                             ),
                           ),
                         ),
@@ -926,9 +1384,9 @@ class _CreateFormState extends State<CreateForm> {
                                 child: Container(
                                   width: 30,
                                   height: 30,
-                                  decoration: BoxDecoration(
-                                    color: _buttonStartColor,
-                                    shape: BoxShape.circle,
+                                  decoration: _buildColorSwatchDecoration(
+                                    context,
+                                    _buttonStartColor,
                                   ),
                                 ),
                               ),
@@ -938,9 +1396,9 @@ class _CreateFormState extends State<CreateForm> {
                                 child: Container(
                                   width: 30,
                                   height: 30,
-                                  decoration: BoxDecoration(
-                                    color: _buttonEndColor,
-                                    shape: BoxShape.circle,
+                                  decoration: _buildColorSwatchDecoration(
+                                    context,
+                                    _buttonEndColor,
                                   ),
                                 ),
                               ),
@@ -971,9 +1429,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _buttonTextColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _buttonTextColor,
                               ),
                             ),
                           ),
@@ -1002,9 +1460,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _buttonHoverColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _buttonHoverColor,
                               ),
                             ),
                           ),
@@ -1033,9 +1491,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _inputFocusColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _inputFocusColor,
                               ),
                             ),
                           ),
@@ -1135,9 +1593,9 @@ class _CreateFormState extends State<CreateForm> {
                                 child: Container(
                                   width: 30,
                                   height: 30,
-                                  decoration: BoxDecoration(
-                                    color: _buttonStartColor,
-                                    shape: BoxShape.circle,
+                                  decoration: _buildColorSwatchDecoration(
+                                    context,
+                                    _buttonStartColor,
                                   ),
                                 ),
                               ),
@@ -1147,9 +1605,9 @@ class _CreateFormState extends State<CreateForm> {
                                 child: Container(
                                   width: 30,
                                   height: 30,
-                                  decoration: BoxDecoration(
-                                    color: _buttonEndColor,
-                                    shape: BoxShape.circle,
+                                  decoration: _buildColorSwatchDecoration(
+                                    context,
+                                    _buttonEndColor,
                                   ),
                                 ),
                               ),
@@ -1180,9 +1638,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _buttonTextColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _buttonTextColor,
                               ),
                             ),
                           ),
@@ -1211,9 +1669,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _buttonHoverColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _buttonHoverColor,
                               ),
                             ),
                           ),
@@ -1242,9 +1700,9 @@ class _CreateFormState extends State<CreateForm> {
                             child: Container(
                               width: 30,
                               height: 30,
-                              decoration: BoxDecoration(
-                                color: _inputFocusColor,
-                                shape: BoxShape.circle,
+                              decoration: _buildColorSwatchDecoration(
+                                context,
+                                _inputFocusColor,
                               ),
                             ),
                           ),
@@ -1345,7 +1803,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickBorderColor(int index) async {
     Color pickedColor = _fields[index].borderColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1381,7 +1839,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1408,13 +1866,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1435,7 +1894,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickFieldStartColor(int index) async {
     Color pickedColor = _fields[index].fieldStartColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1472,7 +1931,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1499,13 +1958,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1526,7 +1986,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickFieldEndColor(int index) async {
     Color pickedColor = _fields[index].fieldEndColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1562,7 +2022,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1589,13 +2049,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1616,7 +2077,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickButtonStartColor() async {
     Color pickedColor = _buttonStartColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1652,7 +2113,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1679,13 +2140,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1706,7 +2168,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickButtonEndColor() async {
     Color pickedColor = _buttonEndColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1742,7 +2204,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1769,13 +2231,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1796,7 +2259,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickButtonTextColor() async {
     Color pickedColor = _buttonTextColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1832,7 +2295,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1859,13 +2322,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1886,7 +2350,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickButtonHoverColor() async {
     Color pickedColor = _buttonHoverColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1922,7 +2386,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1949,13 +2413,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1976,7 +2441,7 @@ class _CreateFormState extends State<CreateForm> {
   Future<void> _pickInputFocusColor() async {
     Color pickedColor = _inputFocusColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1989,18 +2454,18 @@ class _CreateFormState extends State<CreateForm> {
               content: SingleChildScrollView(
                 child: Column(
                   children: [
-                      ColorPicker(
-                        key: ValueKey(pickedColor),
-                        pickerColor: pickedColor,
-                        onColorChanged: (color) {
-                          setStateDialog(() {
-                            pickedColor = color;
-                            hexController.text = _colorToHex(color);
-                          });
-                        },
-                        enableAlpha: false,
-                        displayThumbColor: true,
-                      ),
+                    ColorPicker(
+                      key: ValueKey(pickedColor),
+                      pickerColor: pickedColor,
+                      onColorChanged: (color) {
+                        setStateDialog(() {
+                          pickedColor = color;
+                          hexController.text = _colorToHex(color);
+                        });
+                      },
+                      enableAlpha: false,
+                      displayThumbColor: true,
+                    ),
                     TextField(
                       controller: hexController,
                       decoration: const InputDecoration(
@@ -2012,7 +2477,7 @@ class _CreateFormState extends State<CreateForm> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -2039,13 +2504,14 @@ class _CreateFormState extends State<CreateForm> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -2064,6 +2530,21 @@ class _CreateFormState extends State<CreateForm> {
   }
 
   void _generateHtmlForm() async {
+    final canManageForms = await _userCanManageForms();
+    if (!mounted) return;
+
+    if (!canManageForms) {
+      setState(() {
+        _hasFormAccess = false;
+      });
+      showErrorDialog(
+        context,
+        'Voce nao tem permissao para criar formularios.',
+        'Atencao',
+      );
+      return;
+    }
+
     if (_selectedEmpresaId == null ||
         _selectedCampanhaId == null ||
         _redirectUrlController.text.isEmpty ||

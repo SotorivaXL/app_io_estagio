@@ -31,6 +31,12 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
     'executarAPIs': false,
   };
 
+  static const List<Map<String, String>> _collaboratorPermissionOptions = [
+    {'key': 'dashboard', 'label': 'Dashboard'},
+    {'key': 'leads', 'label': 'Leads'},
+    {'key': 'criarCampanha', 'label': 'Criar campanhas'},
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +67,65 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
     super.dispose();
   }
 
+  Map<String, bool> _buildCollaboratorAccessRightsPayload() {
+    return {
+      'dashboard': accessRights['dashboard'] ?? false,
+      'leads': accessRights['leads'] ?? false,
+      'gerenciarColaboradores': false,
+      'gerenciarParceiros': false,
+      'configurarDash': false,
+      'criarForm': false,
+      'criarCampanha': accessRights['criarCampanha'] ?? false,
+      'copiarTelefones': false,
+      'executarAPIs': false,
+      'alterarSenha': false,
+    };
+  }
+
+  Widget _buildPermissionTile(String key, String label) {
+    return CheckboxListTile(
+      title: Text(
+        label,
+        style: TextStyle(
+          fontFamily: 'Poppins',
+          fontWeight: FontWeight.w500,
+          fontSize: 14,
+          color: Theme.of(context).colorScheme.onSecondary,
+        ),
+      ),
+      value: accessRights[key] ?? false,
+      onChanged: (bool? value) {
+        setState(() {
+          accessRights[key] = value ?? false;
+        });
+      },
+      controlAffinity: ListTileControlAffinity.leading,
+      activeColor: Theme.of(context).colorScheme.tertiary,
+      checkColor: Theme.of(context).colorScheme.outline,
+      side: BorderSide(
+        color: Theme.of(context).colorScheme.tertiary,
+        width: 2,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(5.0),
+      ),
+      dense: true,
+    );
+  }
+
+  Widget _buildPermissionSelector() {
+    return Column(
+      children: _collaboratorPermissionOptions
+          .map(
+            (permission) => _buildPermissionTile(
+              permission['key']!,
+              permission['label']!,
+            ),
+          )
+          .toList(),
+    );
+  }
+
   Future<void> _addCollaborator() async {
     FocusScope.of(context).unfocus();
 
@@ -83,22 +148,28 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
         'name': _model.tfNameTextController?.text ?? '',
         'role': _model.tfRoleTextController?.text ?? '',
         'birth': _model.tfBirthTextController?.text ?? '',
-        'accessRights': accessRights,
+        'accessRights': _buildCollaboratorAccessRightsPayload(),
       });
 
       if (result.data['success']) {
-        Navigator.pop(context);
-        showErrorDialog(context, "Parceiro adicionado com sucesso!", "Sucesso");
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Colaborador adicionado com sucesso!'),
+          ),
+        );
+        Navigator.pop(context, true);
       } else {
         showErrorDialog(context, "Falha ao adicionar colaborador.", "Atenção");
       }
     } catch (e) {
-      Navigator.pop(context);
       showErrorDialog(context, "Erro ao adicionar colaborador.", "Erro");
     } finally {
-      setState(() {
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -139,7 +210,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                               Icon(
                                 Icons.arrow_back_ios_new,
                                 color:
-                                Theme.of(context).colorScheme.onBackground,
+                                    Theme.of(context).colorScheme.onBackground,
                                 size: 18,
                               ),
                               const SizedBox(width: 4),
@@ -253,8 +324,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                     .tertiary,
                                                 size: 20,
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 20),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 20),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -322,8 +396,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                     .tertiary,
                                                 size: 20,
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 20),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 20),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -393,8 +470,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                     .tertiary,
                                                 size: 20,
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 20),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 20),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -624,8 +704,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                         .tertiary,
                                                     size: 20,
                                                   ),
-                                                  contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                      : EdgeInsets.symmetric(vertical: 20),
+                                                  contentPadding: isDesktop
+                                                      ? EdgeInsets.symmetric(
+                                                          vertical: 25)
+                                                      : EdgeInsets.symmetric(
+                                                          vertical: 20),
                                                 ),
                                                 style: TextStyle(
                                                   fontFamily: 'Poppins',
@@ -716,8 +799,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                   size: 20,
                                                 ),
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 20),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 20),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -808,8 +894,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                   size: 20,
                                                 ),
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 20),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 20),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -861,239 +950,251 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                               Padding(
                                 padding: EdgeInsetsDirectional.fromSTEB(
                                     10, 0, 0, 20),
-                                child: Column(
-                                  children: [
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Dashboard",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['dashboard'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['dashboard'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Leads",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['leads'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['leads'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Configurar Dashboard",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['configurarDash'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['configurarDash'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Criar Formulário",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['criarForm'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['criarForm'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Criar Campanha",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['criarCampanha'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['criarCampanha'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                    CheckboxListTile(
-                                      title: Text(
-                                        "Copiar telefones dos Leads",
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontWeight: FontWeight.w500,
-                                          fontSize: 14,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSecondary,
-                                        ),
-                                      ),
-                                      value: accessRights['copiarTelefones'],
-                                      onChanged: (bool? value) {
-                                        setState(() {
-                                          accessRights['copiarTelefones'] =
-                                              value ?? false;
-                                        });
-                                      },
-                                      controlAffinity:
-                                          ListTileControlAffinity.leading,
-                                      activeColor: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary,
-                                      checkColor:
-                                          Theme.of(context).colorScheme.outline,
-                                      side: BorderSide(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .tertiary,
-                                        width: 2,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(5.0),
-                                      ),
-                                      dense: true,
-                                    ),
-                                  ],
-                                ),
+                                child: _buildPermissionSelector(),
                               ),
+                              if (false)
+                                Padding(
+                                  padding: EdgeInsetsDirectional.fromSTEB(
+                                      10, 0, 0, 20),
+                                  child: Column(
+                                    children: [
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Dashboard",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['dashboard'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['dashboard'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Leads",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['leads'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['leads'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Configurar Dashboard",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['configurarDash'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['configurarDash'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Criar Formulário",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['criarForm'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['criarForm'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Criar Campanha",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['criarCampanha'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['criarCampanha'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                      CheckboxListTile(
+                                        title: Text(
+                                          "Copiar telefones dos Leads",
+                                          style: TextStyle(
+                                            fontFamily: 'Poppins',
+                                            fontWeight: FontWeight.w500,
+                                            fontSize: 14,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondary,
+                                          ),
+                                        ),
+                                        value: accessRights['copiarTelefones'],
+                                        onChanged: (bool? value) {
+                                          setState(() {
+                                            accessRights['copiarTelefones'] =
+                                                value ?? false;
+                                          });
+                                        },
+                                        controlAffinity:
+                                            ListTileControlAffinity.leading,
+                                        activeColor: Theme.of(context)
+                                            .colorScheme
+                                            .tertiary,
+                                        checkColor: Theme.of(context)
+                                            .colorScheme
+                                            .outline,
+                                        side: BorderSide(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .tertiary,
+                                          width: 2,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(5.0),
+                                        ),
+                                        dense: true,
+                                      ),
+                                    ],
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -1112,7 +1213,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           // para a versão mobile/tablet
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1120,18 +1221,16 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: TextFormField(
-                                        controller:
-                                        _model.tfNameTextController,
+                                        controller: _model.tfNameTextController,
                                         focusNode: _model.tfNameFocusNode,
                                         autofocus: true,
                                         obscureText: false,
                                         decoration: InputDecoration(
                                           hintText:
-                                          'Digite o nome do colaborador',
+                                              'Digite o nome do colaborador',
                                           hintStyle: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontWeight: FontWeight.w500,
@@ -1147,7 +1246,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .secondary,
                                           border: OutlineInputBorder(
                                             borderRadius:
-                                            BorderRadius.circular(10),
+                                                BorderRadius.circular(10),
                                             borderSide: BorderSide.none,
                                           ),
                                           prefixIcon: Icon(
@@ -1157,8 +1256,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                 .tertiary,
                                             size: 20,
                                           ),
-                                          contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                              : EdgeInsets.symmetric(vertical: 15),
+                                          contentPadding: isDesktop
+                                              ? EdgeInsets.symmetric(
+                                                  vertical: 25)
+                                              : EdgeInsets.symmetric(
+                                                  vertical: 15),
                                         ),
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
@@ -1169,8 +1271,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .colorScheme
                                               .onSecondary,
                                         ),
-                                        textInputAction:
-                                        TextInputAction.next,
+                                        textInputAction: TextInputAction.next,
                                         textAlign: TextAlign.start,
                                       ),
                                     ),
@@ -1181,7 +1282,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1189,18 +1290,17 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: TextFormField(
                                         controller:
-                                        _model.tfEmailTextController,
+                                            _model.tfEmailTextController,
                                         focusNode: _model.tfEmailFocusNode,
                                         autofocus: true,
                                         obscureText: false,
                                         decoration: InputDecoration(
                                           hintText:
-                                          'Digite o email do colaborador',
+                                              'Digite o email do colaborador',
                                           hintStyle: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontWeight: FontWeight.w500,
@@ -1216,7 +1316,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .secondary,
                                           border: OutlineInputBorder(
                                             borderRadius:
-                                            BorderRadius.circular(10),
+                                                BorderRadius.circular(10),
                                             borderSide: BorderSide.none,
                                           ),
                                           prefixIcon: Icon(
@@ -1226,8 +1326,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                 .tertiary,
                                             size: 20,
                                           ),
-                                          contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                              : EdgeInsets.symmetric(vertical: 15),
+                                          contentPadding: isDesktop
+                                              ? EdgeInsets.symmetric(
+                                                  vertical: 25)
+                                              : EdgeInsets.symmetric(
+                                                  vertical: 15),
                                         ),
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
@@ -1238,11 +1341,10 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .colorScheme
                                               .onSecondary,
                                         ),
-                                        textInputAction:
-                                        TextInputAction.next,
+                                        textInputAction: TextInputAction.next,
                                         textAlign: TextAlign.start,
                                         keyboardType:
-                                        TextInputType.emailAddress,
+                                            TextInputType.emailAddress,
                                       ),
                                     ),
                                   ),
@@ -1252,7 +1354,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1260,18 +1362,16 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: TextFormField(
-                                        controller:
-                                        _model.tfRoleTextController,
+                                        controller: _model.tfRoleTextController,
                                         focusNode: _model.tfRoleFocusNode,
                                         autofocus: true,
                                         obscureText: false,
                                         decoration: InputDecoration(
                                           hintText:
-                                          'Digite o cargo do colaborador',
+                                              'Digite o cargo do colaborador',
                                           hintStyle: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontWeight: FontWeight.w500,
@@ -1287,7 +1387,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .secondary,
                                           border: OutlineInputBorder(
                                             borderRadius:
-                                            BorderRadius.circular(10),
+                                                BorderRadius.circular(10),
                                             borderSide: BorderSide.none,
                                           ),
                                           prefixIcon: Icon(
@@ -1297,8 +1397,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                 .tertiary,
                                             size: 20,
                                           ),
-                                          contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                              : EdgeInsets.symmetric(vertical: 15),
+                                          contentPadding: isDesktop
+                                              ? EdgeInsets.symmetric(
+                                                  vertical: 25)
+                                              : EdgeInsets.symmetric(
+                                                  vertical: 15),
                                         ),
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
@@ -1309,8 +1412,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .colorScheme
                                               .onSecondary,
                                         ),
-                                        textInputAction:
-                                        TextInputAction.done,
+                                        textInputAction: TextInputAction.done,
                                         textAlign: TextAlign.start,
                                       ),
                                     ),
@@ -1321,7 +1423,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1329,8 +1431,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: GestureDetector(
                                         onTap: () async {
@@ -1339,19 +1440,17 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                             isScrollControlled: true,
                                             shape: RoundedRectangleBorder(
                                               borderRadius:
-                                              BorderRadius.vertical(
+                                                  BorderRadius.vertical(
                                                 top: Radius.circular(25),
                                               ),
                                             ),
-                                            builder:
-                                                (BuildContext context) {
+                                            builder: (BuildContext context) {
                                               DateTime selectedDate =
-                                              DateTime.now();
+                                                  DateTime.now();
 
                                               return Padding(
                                                 padding: EdgeInsets.only(
-                                                  bottom:
-                                                  MediaQuery.of(context)
+                                                  bottom: MediaQuery.of(context)
                                                       .viewInsets
                                                       .bottom,
                                                 ),
@@ -1361,10 +1460,8 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                         .colorScheme
                                                         .secondary,
                                                     borderRadius:
-                                                    BorderRadius
-                                                        .vertical(
-                                                      top: Radius.circular(
-                                                          25),
+                                                        BorderRadius.vertical(
+                                                      top: Radius.circular(25),
                                                     ),
                                                   ),
                                                   height: 300,
@@ -1372,64 +1469,60 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                     children: [
                                                       Padding(
                                                         padding:
-                                                        const EdgeInsets
-                                                            .all(16.0),
+                                                            const EdgeInsets
+                                                                .all(16.0),
                                                         child: Text(
                                                           "Selecione a Data de Nascimento",
                                                           style: TextStyle(
                                                             fontFamily:
-                                                            'Poppins',
+                                                                'Poppins',
                                                             fontSize: 18,
                                                             fontWeight:
-                                                            FontWeight
-                                                                .bold,
+                                                                FontWeight.bold,
                                                           ),
                                                         ),
                                                       ),
                                                       Expanded(
-                                                        child:
-                                                        DatePickerWidget(
+                                                        child: DatePickerWidget(
                                                           initialDate:
-                                                          DateTime
-                                                              .now(),
+                                                              DateTime.now(),
                                                           firstDate:
-                                                          DateTime(
-                                                              1900),
-                                                          lastDate: DateTime
-                                                              .now(),
+                                                              DateTime(1900),
+                                                          lastDate:
+                                                              DateTime.now(),
                                                           dateFormat:
-                                                          "dd-MMMM-yyyy",
+                                                              "dd-MMMM-yyyy",
                                                           locale:
-                                                          DateTimePickerLocale
-                                                              .pt_br,
+                                                              DateTimePickerLocale
+                                                                  .pt_br,
                                                           looping: false,
                                                           // Desativa o loop para evitar que datas iniciais fiquem abaixo da data atual
                                                           pickerTheme:
-                                                          DateTimePickerTheme(
-                                                            backgroundColor: Theme.of(
-                                                                context)
-                                                                .colorScheme
-                                                                .secondary,
+                                                              DateTimePickerTheme(
+                                                            backgroundColor:
+                                                                Theme.of(
+                                                                        context)
+                                                                    .colorScheme
+                                                                    .secondary,
                                                             // Fundo
                                                             itemTextStyle:
-                                                            TextStyle(
+                                                                TextStyle(
                                                               color: Theme.of(
-                                                                  context)
+                                                                      context)
                                                                   .colorScheme
                                                                   .onSecondary,
                                                               // Cor do texto
                                                               fontSize: 18,
                                                               fontWeight:
-                                                              FontWeight
-                                                                  .bold,
+                                                                  FontWeight
+                                                                      .bold,
                                                             ),
-                                                            dividerColor: Theme.of(
-                                                                context)
+                                                            dividerColor: Theme
+                                                                    .of(context)
                                                                 .colorScheme
                                                                 .onSecondary, // Cor do divisor
                                                           ),
-                                                          onChange:
-                                                              (date, _) {
+                                                          onChange: (date, _) {
                                                             setState(() {
                                                               selectedDate =
                                                                   date;
@@ -1439,34 +1532,29 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                       ),
                                                       Padding(
                                                         padding:
-                                                        EdgeInsetsDirectional
-                                                            .fromSTEB(
-                                                            0,
-                                                            0,
-                                                            0,
-                                                            30),
-                                                        child:
-                                                        ElevatedButton(
-                                                          style:
-                                                          ElevatedButton
+                                                            EdgeInsetsDirectional
+                                                                .fromSTEB(0, 0,
+                                                                    0, 30),
+                                                        child: ElevatedButton(
+                                                          style: ElevatedButton
                                                               .styleFrom(
                                                             backgroundColor:
-                                                            Theme.of(
-                                                                context)
-                                                                .colorScheme
-                                                                .primary,
+                                                                Theme.of(
+                                                                        context)
+                                                                    .colorScheme
+                                                                    .primary,
                                                             foregroundColor:
-                                                            Theme.of(
-                                                                context)
-                                                                .colorScheme
-                                                                .outline,
+                                                                Theme.of(
+                                                                        context)
+                                                                    .colorScheme
+                                                                    .outline,
                                                           ),
                                                           onPressed: () {
                                                             setState(() {
                                                               // Formata a data selecionada no formato dd/mm/yyyy
                                                               _model.tfBirthTextController
-                                                                  .text =
-                                                              "${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}";
+                                                                      .text =
+                                                                  "${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}";
                                                             });
                                                             Navigator.pop(
                                                                 context);
@@ -1475,14 +1563,13 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                             "Confirmar",
                                                             style: TextStyle(
                                                                 fontFamily:
-                                                                'Poppins',
-                                                                fontSize:
-                                                                14,
+                                                                    'Poppins',
+                                                                fontSize: 14,
                                                                 fontWeight:
-                                                                FontWeight
-                                                                    .w600,
+                                                                    FontWeight
+                                                                        .w600,
                                                                 color: Theme.of(
-                                                                    context)
+                                                                        context)
                                                                     .colorScheme
                                                                     .outline),
                                                           ),
@@ -1497,11 +1584,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                         },
                                         child: AbsorbPointer(
                                           child: TextFormField(
-                                            controller: _model
-                                                .tfBirthTextController,
+                                            controller:
+                                                _model.tfBirthTextController,
                                             decoration: InputDecoration(
                                               hintText:
-                                              'Selecione a data de nascimento',
+                                                  'Selecione a data de nascimento',
                                               hintStyle: TextStyle(
                                                 fontFamily: 'Poppins',
                                                 fontWeight: FontWeight.w500,
@@ -1517,8 +1604,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                   .secondary,
                                               border: OutlineInputBorder(
                                                 borderRadius:
-                                                BorderRadius.circular(
-                                                    10),
+                                                    BorderRadius.circular(10),
                                                 borderSide: BorderSide.none,
                                               ),
                                               prefixIcon: Icon(
@@ -1528,8 +1614,11 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                                     .tertiary,
                                                 size: 20,
                                               ),
-                                              contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                                  : EdgeInsets.symmetric(vertical: 15),
+                                              contentPadding: isDesktop
+                                                  ? EdgeInsets.symmetric(
+                                                      vertical: 25)
+                                                  : EdgeInsets.symmetric(
+                                                      vertical: 15),
                                             ),
                                             style: TextStyle(
                                               fontFamily: 'Poppins',
@@ -1552,7 +1641,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1560,20 +1649,18 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: TextFormField(
                                         controller:
-                                        _model.tfPasswordTextController,
-                                        focusNode:
-                                        _model.tfPasswordFocusNode,
+                                            _model.tfPasswordTextController,
+                                        focusNode: _model.tfPasswordFocusNode,
                                         autofocus: true,
                                         obscureText:
-                                        !_model.tfPasswordVisibility,
+                                            !_model.tfPasswordVisibility,
                                         decoration: InputDecoration(
                                           hintText:
-                                          'Crie uma senha para o colaborador',
+                                              'Crie uma senha para o colaborador',
                                           hintStyle: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontWeight: FontWeight.w500,
@@ -1589,7 +1676,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .secondary,
                                           border: OutlineInputBorder(
                                             borderRadius:
-                                            BorderRadius.circular(10),
+                                                BorderRadius.circular(10),
                                             borderSide: BorderSide.none,
                                           ),
                                           prefixIcon: Icon(
@@ -1601,27 +1688,28 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                           ),
                                           suffixIcon: InkWell(
                                             onTap: () => setState(
-                                                  () => _model
-                                                  .tfPasswordVisibility =
-                                              !_model
-                                                  .tfPasswordVisibility,
+                                              () => _model
+                                                      .tfPasswordVisibility =
+                                                  !_model.tfPasswordVisibility,
                                             ),
-                                            focusNode: FocusNode(
-                                                skipTraversal: true),
+                                            focusNode:
+                                                FocusNode(skipTraversal: true),
                                             child: Icon(
                                               _model.tfPasswordVisibility
                                                   ? Icons
-                                                  .visibility_off_outlined
-                                                  : Icons
-                                                  .visibility_outlined,
+                                                      .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
                                               color: Theme.of(context)
                                                   .colorScheme
                                                   .tertiary,
                                               size: 20,
                                             ),
                                           ),
-                                          contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                              : EdgeInsets.symmetric(vertical: 15),
+                                          contentPadding: isDesktop
+                                              ? EdgeInsets.symmetric(
+                                                  vertical: 25)
+                                              : EdgeInsets.symmetric(
+                                                  vertical: 15),
                                         ),
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
@@ -1632,8 +1720,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .colorScheme
                                               .onSecondary,
                                         ),
-                                        textInputAction:
-                                        TextInputAction.next,
+                                        textInputAction: TextInputAction.next,
                                         textAlign: TextAlign.start,
                                       ),
                                     ),
@@ -1644,7 +1731,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               mainAxisSize: MainAxisSize.max,
                               children: [
@@ -1652,20 +1739,19 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                   child: Align(
                                     alignment: AlignmentDirectional(0, 0),
                                     child: Padding(
-                                      padding:
-                                      EdgeInsetsDirectional.fromSTEB(
+                                      padding: EdgeInsetsDirectional.fromSTEB(
                                           20, 0, 20, 0),
                                       child: TextFormField(
                                         controller: _model
                                             .tfPasswordConfirmTextController,
-                                        focusNode: _model
-                                            .tfPasswordConfirmFocusNode,
+                                        focusNode:
+                                            _model.tfPasswordConfirmFocusNode,
                                         autofocus: true,
-                                        obscureText: !_model
-                                            .tfPasswordConfirmVisibility,
+                                        obscureText:
+                                            !_model.tfPasswordConfirmVisibility,
                                         decoration: InputDecoration(
                                           hintText:
-                                          'Confirme a senha do colaborador',
+                                              'Confirme a senha do colaborador',
                                           hintStyle: TextStyle(
                                             fontFamily: 'Poppins',
                                             fontWeight: FontWeight.w500,
@@ -1681,7 +1767,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .secondary,
                                           border: OutlineInputBorder(
                                             borderRadius:
-                                            BorderRadius.circular(10),
+                                                BorderRadius.circular(10),
                                             borderSide: BorderSide.none,
                                           ),
                                           prefixIcon: Icon(
@@ -1693,27 +1779,29 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                           ),
                                           suffixIcon: InkWell(
                                             onTap: () => setState(
-                                                  () => _model
-                                                  .tfPasswordConfirmVisibility =
-                                              !_model
-                                                  .tfPasswordConfirmVisibility,
+                                              () => _model
+                                                      .tfPasswordConfirmVisibility =
+                                                  !_model
+                                                      .tfPasswordConfirmVisibility,
                                             ),
-                                            focusNode: FocusNode(
-                                                skipTraversal: true),
+                                            focusNode:
+                                                FocusNode(skipTraversal: true),
                                             child: Icon(
                                               _model.tfPasswordConfirmVisibility
                                                   ? Icons
-                                                  .visibility_off_outlined
-                                                  : Icons
-                                                  .visibility_outlined,
+                                                      .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
                                               color: Theme.of(context)
                                                   .colorScheme
                                                   .tertiary,
                                               size: 20,
                                             ),
                                           ),
-                                          contentPadding: isDesktop ? EdgeInsets.symmetric(vertical: 25)
-                                              : EdgeInsets.symmetric(vertical: 15),
+                                          contentPadding: isDesktop
+                                              ? EdgeInsets.symmetric(
+                                                  vertical: 25)
+                                              : EdgeInsets.symmetric(
+                                                  vertical: 15),
                                         ),
                                         style: TextStyle(
                                           fontFamily: 'Poppins',
@@ -1724,8 +1812,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                                               .colorScheme
                                               .onSecondary,
                                         ),
-                                        textInputAction:
-                                        TextInputAction.next,
+                                        textInputAction: TextInputAction.next,
                                         textAlign: TextAlign.start,
                                       ),
                                     ),
@@ -1736,7 +1823,7 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                           ),
                           Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
+                                EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1763,241 +1850,234 @@ class _AddCollaboratorsState extends State<AddCollaborators> {
                             ),
                           ),
                           Padding(
-                            padding: EdgeInsetsDirectional.fromSTEB(
-                                10, 0, 0, 20),
-                            child: Column(
-                              children: [
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Dashboard",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['dashboard'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['dashboard'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Leads",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['leads'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['leads'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Configurar Dashboard",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['configurarDash'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['configurarDash'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Criar Formulário",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['criarForm'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['criarForm'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Criar Campanha",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['criarCampanha'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['criarCampanha'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                                CheckboxListTile(
-                                  title: Text(
-                                    "Copiar telefones dos Leads",
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontWeight: FontWeight.w500,
-                                      fontSize: 14,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                  ),
-                                  value: accessRights['copiarTelefones'],
-                                  onChanged: (bool? value) {
-                                    setState(() {
-                                      accessRights['copiarTelefones'] =
-                                          value ?? false;
-                                    });
-                                  },
-                                  controlAffinity:
-                                  ListTileControlAffinity.leading,
-                                  activeColor: Theme.of(context)
-                                      .colorScheme
-                                      .tertiary,
-                                  checkColor:
-                                  Theme.of(context).colorScheme.outline,
-                                  side: BorderSide(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .tertiary,
-                                    width: 2,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius:
-                                    BorderRadius.circular(5.0),
-                                  ),
-                                  dense: true,
-                                ),
-                              ],
-                            ),
+                            padding:
+                                EdgeInsetsDirectional.fromSTEB(10, 0, 0, 20),
+                            child: _buildPermissionSelector(),
                           ),
+                          if (false)
+                            Padding(
+                              padding:
+                                  EdgeInsetsDirectional.fromSTEB(10, 0, 0, 20),
+                              child: Column(
+                                children: [
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Dashboard",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['dashboard'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['dashboard'] =
+                                            value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Leads",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['leads'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['leads'] = value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Configurar Dashboard",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['configurarDash'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['configurarDash'] =
+                                            value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Criar Formulário",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['criarForm'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['criarForm'] =
+                                            value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Criar Campanha",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['criarCampanha'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['criarCampanha'] =
+                                            value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                  CheckboxListTile(
+                                    title: Text(
+                                      "Copiar telefones dos Leads",
+                                      style: TextStyle(
+                                        fontFamily: 'Poppins',
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 14,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSecondary,
+                                      ),
+                                    ),
+                                    value: accessRights['copiarTelefones'],
+                                    onChanged: (bool? value) {
+                                      setState(() {
+                                        accessRights['copiarTelefones'] =
+                                            value ?? false;
+                                      });
+                                    },
+                                    controlAffinity:
+                                        ListTileControlAffinity.leading,
+                                    activeColor:
+                                        Theme.of(context).colorScheme.tertiary,
+                                    checkColor:
+                                        Theme.of(context).colorScheme.outline,
+                                    side: BorderSide(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .tertiary,
+                                      width: 2,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(5.0),
+                                    ),
+                                    dense: true,
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),

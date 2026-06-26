@@ -3,7 +3,6 @@ import 'package:app_io/util/utils.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:app_io/util/services/firestore_service.dart';
 
 class CreateCampaignPage extends StatefulWidget {
   final String empresaId;
@@ -15,7 +14,6 @@ class CreateCampaignPage extends StatefulWidget {
 }
 
 class _CreateCampaignPageState extends State<CreateCampaignPage> {
-  final FirestoreService _firestoreService = FirestoreService();
   final _formKey = GlobalKey<FormState>();
   String _nomeCampanha = '';
   String _descricao = '';
@@ -26,16 +24,11 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
 
   double _scrollOffset = 0.0;
 
-  // Dropdown simulation
-  String? _selectedEmpresaId;
-  List<Map<String, dynamic>> _empresas = [];
-
   final DateFormat _dateFormat = DateFormat('dd/MM/yyyy'); // Date format
 
   @override
   void initState() {
     super.initState();
-    _loadEmpresas();
   }
 
   Future<void> _selectDate(BuildContext context, bool isStartDate) async {
@@ -67,7 +60,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
             ),
             textTheme: TextTheme(
               labelMedium:
-              TextStyle(color: Theme.of(context).colorScheme.onPrimary),
+                  TextStyle(color: Theme.of(context).colorScheme.onPrimary),
             ),
           ),
           child: child!,
@@ -89,8 +82,8 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
     if (_formKey.currentState!.validate()) {
       _formKey.currentState!.save();
 
-      if (_selectedEmpresaId == null) {
-        showErrorDialog(context, 'Por favor selecione uma empresa', 'Atenção');
+      if (widget.empresaId.isEmpty) {
+        showErrorDialog(context, 'Empresa do usuário não encontrada', 'Erro');
         return;
       }
 
@@ -100,7 +93,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
 
       try {
         print('Dados enviados:');
-        print('empresaId: $_selectedEmpresaId');
+        print('empresaId: ${widget.empresaId}');
         print('nome_campanha: $_nomeCampanha');
         print('descricao: $_descricao');
         print('mensagem: $_mensagem');
@@ -109,7 +102,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
 
         CollectionReference campanhas = FirebaseFirestore.instance
             .collection('empresas')
-            .doc(_selectedEmpresaId)
+            .doc(widget.empresaId)
             .collection('campanhas');
 
         await campanhas.add({
@@ -120,30 +113,22 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
           'dataFim': _dataFim.toIso8601String(),
         });
 
-        showErrorDialog(context, 'Campanha criada com sucesso!', 'Sucesso');
-
-        Future.delayed(Duration(seconds: 2), () {
-          Navigator.pop(context);
-        });
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Campanha criada com sucesso!'),
+          ),
+        );
+        Navigator.pop(context, true);
       } catch (e) {
         showErrorDialog(context, 'Erro ao criar campanha', 'Erro');
       } finally {
-        setState(() {
-          _isLoading = false;
-        });
+        if (mounted) {
+          setState(() {
+            _isLoading = false;
+          });
+        }
       }
-    }
-  }
-
-  Future<void> _loadEmpresas() async {
-    try {
-      List<Map<String, dynamic>> empresas =
-      await _firestoreService.getEmpresas();
-      setState(() {
-        _empresas = empresas;
-      });
-    } catch (e) {
-      showErrorDialog(context, 'Erro ao carregar empresa', 'Erro');
     }
   }
 
@@ -187,7 +172,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                 fontFamily: 'Poppins',
                                 fontSize: 14,
                                 color:
-                                Theme.of(context).colorScheme.onSecondary,
+                                    Theme.of(context).colorScheme.onSecondary,
                               ),
                             ),
                           ],
@@ -211,14 +196,14 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                       _isLoading
                           ? CircularProgressIndicator()
                           : IconButton(
-                        icon: Icon(
-                          Icons.save_alt_rounded,
-                          color:
-                          Theme.of(context).colorScheme.onBackground,
-                          size: 30,
-                        ),
-                        onPressed: _isLoading ? null : _saveCampaign,
-                      ),
+                              icon: Icon(
+                                Icons.save_alt_rounded,
+                                color:
+                                    Theme.of(context).colorScheme.onBackground,
+                                size: 30,
+                              ),
+                              onPressed: _isLoading ? null : _saveCampaign,
+                            ),
                     ],
                   ),
                 ],
@@ -245,7 +230,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                         Expanded(
                           child: Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
+                                EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
                             child: TextFormField(
                               decoration: InputDecoration(
                                 hintText: 'Digite o nome da campanha',
@@ -255,11 +240,11 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   fontSize: 12,
                                   letterSpacing: 0,
                                   color:
-                                  Theme.of(context).colorScheme.onSecondary,
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                                 filled: true,
                                 fillColor:
-                                Theme.of(context).colorScheme.secondary,
+                                    Theme.of(context).colorScheme.secondary,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   borderSide: BorderSide.none,
@@ -295,7 +280,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                         Expanded(
                           child: Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
+                                EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
                             child: TextFormField(
                               decoration: InputDecoration(
                                 hintText: 'Digite a descrição',
@@ -305,11 +290,11 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   fontSize: 12,
                                   letterSpacing: 0,
                                   color:
-                                  Theme.of(context).colorScheme.onSecondary,
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                                 filled: true,
                                 fillColor:
-                                Theme.of(context).colorScheme.secondary,
+                                    Theme.of(context).colorScheme.secondary,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   borderSide: BorderSide.none,
@@ -345,7 +330,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                         Expanded(
                           child: Padding(
                             padding:
-                            EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
+                                EdgeInsetsDirectional.fromSTEB(20, 0, 20, 0),
                             child: TextFormField(
                               decoration: InputDecoration(
                                 hintText: 'Digite a mensagem padrão',
@@ -355,11 +340,11 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   fontSize: 12,
                                   letterSpacing: 0,
                                   color:
-                                  Theme.of(context).colorScheme.onSecondary,
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                                 filled: true,
                                 fillColor:
-                                Theme.of(context).colorScheme.secondary,
+                                    Theme.of(context).colorScheme.secondary,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   borderSide: BorderSide.none,
@@ -436,6 +421,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                       ],
                     ),
                   ),
+                  /*
                   // Campo Dropdown para selecionar a empresa
                   Padding(
                     padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
@@ -499,6 +485,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                       ],
                     ),
                   ),
+                  */
                   SizedBox(height: 35),
                   // Campos de data de Início e Fim
                   Padding(
@@ -552,7 +539,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   errorBorder: OutlineInputBorder(
                                     borderSide: BorderSide(
                                       color:
-                                      Theme.of(context).colorScheme.error,
+                                          Theme.of(context).colorScheme.error,
                                       width: 2,
                                     ),
                                     borderRadius: BorderRadius.circular(15),
@@ -560,7 +547,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   focusedErrorBorder: OutlineInputBorder(
                                     borderSide: BorderSide(
                                       color:
-                                      Theme.of(context).colorScheme.error,
+                                          Theme.of(context).colorScheme.error,
                                       width: 2,
                                     ),
                                     borderRadius: BorderRadius.circular(15),
@@ -568,7 +555,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   prefixIcon: Icon(
                                     Icons.calendar_today,
                                     color:
-                                    Theme.of(context).colorScheme.tertiary,
+                                        Theme.of(context).colorScheme.tertiary,
                                     size: 20,
                                   ),
                                 ),
@@ -621,7 +608,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   errorBorder: OutlineInputBorder(
                                     borderSide: BorderSide(
                                       color:
-                                      Theme.of(context).colorScheme.error,
+                                          Theme.of(context).colorScheme.error,
                                       width: 2,
                                     ),
                                     borderRadius: BorderRadius.circular(15),
@@ -629,7 +616,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   focusedErrorBorder: OutlineInputBorder(
                                     borderSide: BorderSide(
                                       color:
-                                      Theme.of(context).colorScheme.error,
+                                          Theme.of(context).colorScheme.error,
                                       width: 2,
                                     ),
                                     borderRadius: BorderRadius.circular(15),
@@ -637,7 +624,7 @@ class _CreateCampaignPageState extends State<CreateCampaignPage> {
                                   prefixIcon: Icon(
                                     Icons.calendar_today,
                                     color:
-                                    Theme.of(context).colorScheme.tertiary,
+                                        Theme.of(context).colorScheme.tertiary,
                                     size: 20,
                                   ),
                                 ),

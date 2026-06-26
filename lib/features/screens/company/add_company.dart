@@ -3,7 +3,6 @@ import 'package:app_io/util/utils.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:app_io/data/models/RegisterCompanyModel/add_company_model.dart';
-import 'package:app_io/util/CustomWidgets/CustomCountController/custom_count_controller.dart';
 import 'package:app_io/util/services/firestore_service.dart';
 import 'package:flutter_holo_date_picker/flutter_holo_date_picker.dart';
 
@@ -19,18 +18,27 @@ class _AddCompanyState extends State<AddCompany> {
   bool _isLoading = false;
   double _scrollOffset = 0.0;
 
-  // Inicializa o mapa para armazenar os direitos de acesso
-  Map<String, bool> accessRights = {
-    'dashboard': false,
-    'leads': false,
-    'gerenciarColaboradores': false,
-    'gerenciarParceiros': false,
-    'configurarDash': false,
-    'criarForm': false,
-    'criarCampanha': false,
-    'copiarTelefones': false,
-    'alterarSenha': false,
-  };
+  static const List<String> _fixedCompanyAccessLabels = [
+    'Dashboard',
+    'Leads',
+    'Cadastro de colaboradores',
+    'Cadastro de campanhas',
+  ];
+
+  Map<String, bool> _buildFixedCompanyAccessRights() {
+    return {
+      'dashboard': true,
+      'leads': true,
+      'gerenciarColaboradores': true,
+      'gerenciarParceiros': false,
+      'configurarDash': false,
+      'criarForm': false,
+      'criarCampanha': true,
+      'copiarTelefones': false,
+      'alterarSenha': false,
+      'executarAPIs': false,
+    };
+  }
 
   @override
   void initState() {
@@ -42,18 +50,6 @@ class _AddCompanyState extends State<AddCompany> {
   void dispose() {
     _model.dispose();
     super.dispose();
-  }
-
-  void updateCountArts(int newCount) {
-    setState(() {
-      _model.countArtsValue = newCount;
-    });
-  }
-
-  void updateCountVideos(int newCount) {
-    setState(() {
-      _model.countVideosValue = newCount;
-    });
   }
 
   Future<void> _addCompany() async {
@@ -68,8 +64,9 @@ class _AddCompanyState extends State<AddCompany> {
     });
 
     try {
+      final companyAccessRights = _buildFixedCompanyAccessRights();
       final HttpsCallable callable =
-      FirebaseFunctions.instance.httpsCallable('createUserAndCompany');
+          FirebaseFunctions.instance.httpsCallable('createUserAndCompany');
       final result = await callable.call({
         'email': _model.tfEmailTextController?.text ?? '',
         'password': _model.tfPasswordTextController?.text ?? '',
@@ -77,23 +74,27 @@ class _AddCompanyState extends State<AddCompany> {
         'contract': _model.tfContractTextController?.text ?? '',
         'cnpj': _model.tfCnpjTextController?.text ?? '',
         'founded': _model.tfBirthTextController?.text ?? '',
-        'accessRights': accessRights,
-        'countArtsValue': _model.countArtsValue,
-        'countVideosValue': _model.countVideosValue,
+        'accessRights': companyAccessRights,
       });
 
       if (result.data['success']) {
-        Navigator.pop(context);
-        // Exibe uma mensagem de sucesso
-        showErrorDialog(context, "Parceiro adicionado com sucesso!", "Sucesso");
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Parceiro adicionado com sucesso!'),
+          ),
+        );
+        Navigator.pop(context, true);
       }
     } catch (e) {
       // Exibe uma mensagem de erro
       showErrorDialog(context, "Falha ao adicionar parceiro", "Atenção");
     } finally {
-      setState(() {
-        _isLoading = false; // Finaliza o carregamento
-      });
+      if (mounted) {
+        setState(() {
+          _isLoading = false; // Finaliza o carregamento
+        });
+      }
     }
   }
 
@@ -134,7 +135,7 @@ class _AddCompanyState extends State<AddCompany> {
                               Icon(
                                 Icons.arrow_back_ios_new,
                                 color:
-                                Theme.of(context).colorScheme.onBackground,
+                                    Theme.of(context).colorScheme.onBackground,
                                 size: 18,
                               ),
                               const SizedBox(width: 4),
@@ -143,9 +144,8 @@ class _AddCompanyState extends State<AddCompany> {
                                 style: TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 14,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                               ),
                             ],
@@ -169,11 +169,13 @@ class _AddCompanyState extends State<AddCompany> {
                         _isLoading
                             ? CircularProgressIndicator()
                             : IconButton(
-                          icon: Icon(Icons.save_as_sharp,
-                              color: Theme.of(context).colorScheme.onBackground,
-                              size: 30),
-                          onPressed: _isLoading ? null : _addCompany,
-                        ),
+                                icon: Icon(Icons.save_as_sharp,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onBackground,
+                                    size: 30),
+                                onPressed: _isLoading ? null : _addCompany,
+                              ),
                       ],
                     ),
                   ],
@@ -188,20 +190,20 @@ class _AddCompanyState extends State<AddCompany> {
           // Se for desktop, envolvemos o conteúdo em Center + Container
           body: isDesktop
               ? Center(
-            child: Container(
-              constraints: BoxConstraints(maxWidth: 1850),
-              child: SafeArea(
-                child: SingleChildScrollView(
-                  child: _buildMainContent(context),
-                ),
-              ),
-            ),
-          )
+                  child: Container(
+                    constraints: BoxConstraints(maxWidth: 1850),
+                    child: SafeArea(
+                      child: SingleChildScrollView(
+                        child: _buildMainContent(context),
+                      ),
+                    ),
+                  ),
+                )
               : SafeArea(
-            child: SingleChildScrollView(
-              child: _buildMainContent(context),
-            ),
-          ),
+                  child: SingleChildScrollView(
+                    child: _buildMainContent(context),
+                  ),
+                ),
         ),
       ),
     );
@@ -456,11 +458,13 @@ class _AddCompanyState extends State<AddCompany> {
 
                             return Padding(
                               padding: EdgeInsets.only(
-                                bottom: MediaQuery.of(context).viewInsets.bottom,
+                                bottom:
+                                    MediaQuery.of(context).viewInsets.bottom,
                               ),
                               child: Container(
                                 decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.secondary,
+                                  color:
+                                      Theme.of(context).colorScheme.secondary,
                                   borderRadius: BorderRadius.vertical(
                                     top: Radius.circular(25),
                                   ),
@@ -524,7 +528,7 @@ class _AddCompanyState extends State<AddCompany> {
                                         onPressed: () {
                                           setState(() {
                                             _model.tfBirthTextController.text =
-                                            "${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}";
+                                                "${selectedDate.day.toString().padLeft(2, '0')}/${selectedDate.month.toString().padLeft(2, '0')}/${selectedDate.year}";
                                           });
                                           Navigator.pop(context);
                                         },
@@ -627,9 +631,8 @@ class _AddCompanyState extends State<AddCompany> {
                         ),
                         suffixIcon: InkWell(
                           onTap: () => setState(
-                                () =>
-                            _model.tfPasswordVisibility =
-                            !_model.tfPasswordVisibility,
+                            () => _model.tfPasswordVisibility =
+                                !_model.tfPasswordVisibility,
                           ),
                           focusNode: FocusNode(skipTraversal: true),
                           child: Icon(
@@ -695,8 +698,8 @@ class _AddCompanyState extends State<AddCompany> {
                         ),
                         suffixIcon: InkWell(
                           onTap: () => setState(
-                                () => _model.tfPasswordConfirmVisibility =
-                            !_model.tfPasswordConfirmVisibility,
+                            () => _model.tfPasswordConfirmVisibility =
+                                !_model.tfPasswordConfirmVisibility,
                           ),
                           focusNode: FocusNode(skipTraversal: true),
                           child: Icon(
@@ -724,97 +727,6 @@ class _AddCompanyState extends State<AddCompany> {
             ],
           ),
         ),
-        // Quantidade de conteúdo semanal
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(20, 10, 20, 10),
-                child: Text(
-                  'Quantidade de conteúdo semanal:',
-                  textAlign: TextAlign.start,
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                  overflow: TextOverflow.visible,
-                  maxLines: null,
-                ),
-              ),
-            ],
-          ),
-        ),
-        // Artes
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(0, 10, 0, 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Align(
-                alignment: AlignmentDirectional(-1, 0),
-                child: Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(30, 0, 0, 0),
-                  child: Text(
-                    'Artes',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      letterSpacing: 0,
-                      color: Theme.of(context).colorScheme.onSecondary,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(0, 0, 20, 0),
-                child: CustomCountController(
-                  count: _model.countArtsValue,
-                  updateCount: updateCountArts,
-                ),
-              ),
-            ],
-          ),
-        ),
-        // Vídeos
-        Padding(
-          padding: EdgeInsetsDirectional.fromSTEB(0, 10, 0, 0),
-          child: Row(
-            mainAxisSize: MainAxisSize.max,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Align(
-                alignment: AlignmentDirectional(-1, 0),
-                child: Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(30, 0, 0, 0),
-                  child: Text(
-                    'Vídeos',
-                    style: TextStyle(
-                      fontFamily: 'Poppins',
-                      fontWeight: FontWeight.w500,
-                      fontSize: 14,
-                      letterSpacing: 0,
-                      color: Theme.of(context).colorScheme.onSecondary,
-                    ),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(0, 0, 20, 0),
-                child: CustomCountController(
-                  count: _model.countVideosValue,
-                  updateCount: updateCountVideos,
-                ),
-              ),
-            ],
-          ),
-        ),
         // Acessos da empresa
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
@@ -824,7 +736,7 @@ class _AddCompanyState extends State<AddCompany> {
               Padding(
                 padding: EdgeInsetsDirectional.fromSTEB(20, 10, 20, 10),
                 child: Text(
-                  'Marque os acessos da empresa:',
+                  'Acessos fixos do parceiro:',
                   textAlign: TextAlign.start,
                   style: TextStyle(
                     fontFamily: 'Poppins',
@@ -843,224 +755,9 @@ class _AddCompanyState extends State<AddCompany> {
         Padding(
           padding: EdgeInsetsDirectional.fromSTEB(10, 0, 0, 0),
           child: Column(
-            children: [
-              CheckboxListTile(
-                title: Text(
-                  "Dashboard",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['dashboard'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['dashboard'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Leads",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['leads'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['leads'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Gerenciar Colaboradores",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 16,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['gerenciarColaboradores'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['gerenciarColaboradores'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Gerenciar Parceiros",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 16,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['gerenciarParceiros'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['gerenciarParceiros'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Configurar Dashboard",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 16,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['configurarDash'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['configurarDash'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Criar Formulário",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['criarForm'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['criarForm'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Criar Campanha",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['criarCampanha'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['criarCampanha'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Copiar telefones dos Leads",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['copiarTelefones'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['copiarTelefones'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-              CheckboxListTile(
-                title: Text(
-                  "Alterar senha",
-                  style: TextStyle(
-                    fontFamily: 'Poppins',
-                    fontWeight: FontWeight.w500,
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSecondary,
-                  ),
-                ),
-                value: accessRights['alterarSenha'],
-                onChanged: (bool? value) {
-                  setState(() {
-                    accessRights['alterarSenha'] = value ?? false;
-                  });
-                },
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: Theme.of(context).primaryColor,
-                checkColor: Theme.of(context).colorScheme.outline,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(5.0),
-                ),
-                dense: true,
-              ),
-            ],
+            children: _fixedCompanyAccessLabels
+                .map((label) => _buildFixedAccessTile(label))
+                .toList(),
           ),
         ),
         // Botão "ADICIONAR"
@@ -1076,46 +773,71 @@ class _AddCompanyState extends State<AddCompany> {
                   padding: EdgeInsetsDirectional.fromSTEB(20, 20, 20, 20),
                   child: _isLoading
                       ? Center(
-                    child: CircularProgressIndicator(),
-                  )
+                          child: CircularProgressIndicator(),
+                        )
                       : ElevatedButton.icon(
-                    onPressed: _isLoading ? null : _addCompany,
-                    label: Text(
-                      'ADICIONAR',
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
-                        color: Theme.of(context).colorScheme.outline,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      padding:
-                      EdgeInsetsDirectional.fromSTEB(30, 15, 30, 15),
-                      backgroundColor:
-                      Theme.of(context).colorScheme.primary,
-                      elevation: 3,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(25),
-                      ),
-                      side: BorderSide(
-                        color: Colors.transparent,
-                        width: 1,
-                      ),
-                    ),
-                    icon: Icon(
-                      Icons.save,
-                      color: Theme.of(context).colorScheme.outline,
-                      size: 20,
-                    ),
-                  ),
+                          onPressed: _isLoading ? null : _addCompany,
+                          label: Text(
+                            'ADICIONAR',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0,
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                          ),
+                          style: ElevatedButton.styleFrom(
+                            padding:
+                                EdgeInsetsDirectional.fromSTEB(30, 15, 30, 15),
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primary,
+                            elevation: 3,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(25),
+                            ),
+                            side: BorderSide(
+                              color: Colors.transparent,
+                              width: 1,
+                            ),
+                          ),
+                          icon: Icon(
+                            Icons.save,
+                            color: Theme.of(context).colorScheme.outline,
+                            size: 20,
+                          ),
+                        ),
                 ),
               ),
             ],
           ),
         )
       ],
+    );
+  }
+
+  Widget _buildFixedAccessTile(String title) {
+    return AbsorbPointer(
+      child: CheckboxListTile(
+        title: Text(
+          title,
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontWeight: FontWeight.w500,
+            fontSize: 14,
+            color: Theme.of(context).colorScheme.onSecondary,
+          ),
+        ),
+        value: true,
+        onChanged: (_) {},
+        controlAffinity: ListTileControlAffinity.leading,
+        activeColor: Theme.of(context).primaryColor,
+        checkColor: Theme.of(context).colorScheme.outline,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(5.0),
+        ),
+        dense: true,
+      ),
     );
   }
 }

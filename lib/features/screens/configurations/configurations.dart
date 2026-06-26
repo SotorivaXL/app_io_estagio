@@ -1,14 +1,20 @@
+import 'dart:convert';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:app_io/auth/providers/auth_provider.dart' as appAuthProvider;
+import 'package:app_io/util/services/company_context_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
 import 'package:app_io/util/utils.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({Key? key}) : super(key: key);
@@ -18,6 +24,11 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  static const String _metaStartConnectionUrl =
+      'https://us-central1-app-io-1c16f.cloudfunctions.net/startMetaBusinessConnectionHttp';
+  static const String _metaDisconnectUrl =
+      'https://us-central1-app-io-1c16f.cloudfunctions.net/disconnectMetaIntegrationHttp';
+
   String? userName;
   String? userEmail;
   Map<String, dynamic>? userData;
@@ -27,7 +38,11 @@ class _SettingsPageState extends State<SettingsPage> {
   bool notificationsEnabled = true;
   bool isDarkMode = false;
   bool _isLoading = false;
+  bool _isCompanyAccount = false;
+  bool _isMetaActionBusy = false;
   bool? copiarTelefones;
+  String? _companyId;
+  String _companyName = 'Empresa';
 
   List<QueryDocumentSnapshot<Map<String, dynamic>>> campaignDocs = [];
 
@@ -35,6 +50,7 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _loadUserName();
+    _loadCompanyContext();
     _listenToUserData();
     _loadPreferences();
     _getUserData(); // Carrega os dados do usuário inicialmente
@@ -100,6 +116,435 @@ class _SettingsPageState extends State<SettingsPage> {
     } else {
       showErrorDialog(context, 'Usuário não está autenticado.', "Atenção");
     }
+  }
+
+  Future<void> _loadCompanyContext() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return;
+    }
+
+    try {
+      final companyContext = await CompanyContextService.resolveCurrentCompany(
+        user,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _companyId = companyContext.companyId;
+        _companyName =
+            companyContext.companyDoc.data()?['NomeEmpresa']?.toString() ??
+                'Empresa';
+        _isCompanyAccount = companyContext.isCompanyAccount;
+      });
+    } catch (e) {
+      debugPrint('Erro ao carregar contexto da empresa: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _postMetaIntegrationRequest({
+    required String url,
+    required String actionName,
+    required Map<String, dynamic> payload,
+  }) async {
+    final response = await http.post(
+      Uri.parse(url),
+      headers: const {
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(payload),
+    );
+
+    Map<String, dynamic> data;
+    try {
+      data = Map<String, dynamic>.from(
+        jsonDecode(response.body) as Map<String, dynamic>,
+      );
+    } catch (_) {
+      throw Exception('Resposta inválida ao executar "$actionName".');
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        data['message']?.toString() ??
+            'Falha HTTP ${response.statusCode} ao executar "$actionName".',
+      );
+    }
+
+    if (data['status']?.toString() != 'success') {
+      throw Exception(
+        data['message']?.toString() ??
+            'Falha ao executar "$actionName" na integração Meta.',
+      );
+    }
+
+    return data;
+  }
+
+  Future<void> _launchMetaConnect() async {
+    if (_companyId == null) {
+      _showMetaFeedback(
+        title: 'Atenção',
+        message: 'A empresa vinculada não foi identificada.',
+      );
+      return;
+    }
+
+    setState(() {
+      _isMetaActionBusy = true;
+    });
+
+    try {
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      if (firebaseUser == null) {
+        throw Exception('Sua sessão expirou. Entre novamente no aplicativo.');
+      }
+
+      await firebaseUser.getIdToken(true);
+      final result = await _postMetaIntegrationRequest(
+        url: _metaStartConnectionUrl,
+        actionName: 'startMetaBusinessConnection',
+        payload: {
+          'empresaId': _companyId,
+          'requestedBy': firebaseUser.uid,
+        },
+      );
+
+      final url = result['authorizationUrl']?.toString();
+      if (url == null || url.isEmpty) {
+        throw Exception('A URL de autorização da Meta não foi gerada.');
+      }
+
+      final launched = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+
+      if (!launched) {
+        throw Exception('Não foi possível abrir a autenticação da Meta.');
+      }
+
+      if (!mounted) return;
+      _showMetaFeedback(
+        title: 'Sucesso',
+        message:
+            'A autenticação da Meta foi aberta. Depois de concluir o login, volte ao app para acompanhar o status da integração.',
+      );
+    } catch (e) {
+      _showMetaFeedback(
+        title: 'Erro',
+        message: 'Erro ao iniciar conexão com a Meta: $e',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isMetaActionBusy = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _disconnectMeta() async {
+    if (_companyId == null) {
+      _showMetaFeedback(
+        title: 'Atenção',
+        message: 'A empresa vinculada não foi identificada.',
+      );
+      return;
+    }
+
+    setState(() {
+      _isMetaActionBusy = true;
+    });
+
+    try {
+      final firebaseUser = FirebaseAuth.instance.currentUser;
+      if (firebaseUser == null) {
+        throw Exception('Sua sessão expirou. Entre novamente no aplicativo.');
+      }
+
+      await firebaseUser.getIdToken(true);
+      await _postMetaIntegrationRequest(
+        url: _metaDisconnectUrl,
+        actionName: 'disconnectMetaIntegration',
+        payload: {
+          'empresaId': _companyId,
+          'requestedBy': firebaseUser.uid,
+        },
+      );
+
+      if (!mounted) return;
+      _showMetaFeedback(
+        title: 'Sucesso',
+        message: 'Integração da Meta removida com sucesso.',
+      );
+    } catch (e) {
+      _showMetaFeedback(
+        title: 'Erro',
+        message: 'Erro ao desconectar a Meta: $e',
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isMetaActionBusy = false;
+        });
+      }
+    }
+  }
+
+  void _showMetaFeedback({
+    required String title,
+    required String message,
+  }) {
+    if (!mounted) return;
+    showErrorDialog(context, message, title);
+  }
+
+  String _formatIntegrationTimestamp(dynamic value) {
+    if (value is Timestamp) {
+      return DateFormat('dd/MM/yyyy HH:mm').format(value.toDate());
+    }
+    return 'Não disponível';
+  }
+
+  Widget _buildMetaStatusRow({
+    required String label,
+    required String value,
+    required Color color,
+    required bool isDesktop,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: RichText(
+        text: TextSpan(
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: isDesktop ? 16 : 14,
+            color: Theme.of(context).colorScheme.onSecondary,
+          ),
+          children: [
+            TextSpan(
+              text: '$label: ',
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            TextSpan(
+              text: value,
+              style: TextStyle(
+                fontWeight: FontWeight.w500,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetaIntegrationSection(bool isDesktop) {
+    if (_companyId == null) {
+      return const SizedBox.shrink();
+    }
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('empresas')
+          .doc(_companyId)
+          .collection('integracoes')
+          .doc('meta')
+          .snapshots(),
+      builder: (context, snapshot) {
+        final integrationData = snapshot.data?.data() ?? {};
+        final isLegacyDemo = integrationData['provider'] == 'meta_demo' ||
+            integrationData['demoMode'] == true;
+        final status = isLegacyDemo
+            ? 'nao_conectado'
+            : integrationData['status']?.toString() ?? 'nao_conectado';
+        final statusLabel = status == 'connected'
+            ? 'Conectado'
+            : status == 'error'
+                ? 'Com erro'
+                : 'Não conectado';
+        final statusColor = status == 'connected'
+            ? Theme.of(context).colorScheme.onTertiary
+            : status == 'error'
+                ? Theme.of(context).colorScheme.error
+                : Theme.of(context).colorScheme.inverseSurface;
+
+        final lastError = integrationData['lastError']?.toString();
+
+        return Card(
+          color: Theme.of(context).colorScheme.secondary,
+          elevation: 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(isDesktop ? 24 : 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.account_tree_rounded,
+                      color: statusColor,
+                      size: isDesktop ? 30 : 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Integração Meta',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: isDesktop ? 22 : 18,
+                              fontWeight: FontWeight.w700,
+                              color: Theme.of(context).colorScheme.onSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _isCompanyAccount
+                                ? 'Conecte ou desconecte a conta Meta usada pela empresa no dashboard.'
+                                : 'Acompanhe abaixo o status atual da integração da empresa.',
+                            style: TextStyle(
+                              fontFamily: 'Poppins',
+                              fontSize: isDesktop ? 15 : 13,
+                              fontWeight: FontWeight.w500,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSecondary
+                                  .withOpacity(0.82),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                _buildMetaStatusRow(
+                  label: 'Empresa',
+                  value: _companyName,
+                  color: Theme.of(context).colorScheme.onSecondary,
+                  isDesktop: isDesktop,
+                ),
+                _buildMetaStatusRow(
+                  label: 'Status',
+                  value: statusLabel,
+                  color: statusColor,
+                  isDesktop: isDesktop,
+                ),
+                _buildMetaStatusRow(
+                  label: 'Usuário Meta',
+                  value: integrationData['metaUserName']?.toString() ??
+                      'Não identificado',
+                  color: Theme.of(context).colorScheme.onSecondary,
+                  isDesktop: isDesktop,
+                ),
+                _buildMetaStatusRow(
+                  label: 'Conectado em',
+                  value: _formatIntegrationTimestamp(
+                    integrationData['connectedAt'],
+                  ),
+                  color: Theme.of(context).colorScheme.onSecondary,
+                  isDesktop: isDesktop,
+                ),
+                _buildMetaStatusRow(
+                  label: 'Última sincronização',
+                  value: _formatIntegrationTimestamp(
+                    integrationData['lastSyncAt'],
+                  ),
+                  color: Theme.of(context).colorScheme.onSecondary,
+                  isDesktop: isDesktop,
+                ),
+                if (lastError != null && lastError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      lastError,
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: isDesktop ? 14 : 13,
+                        fontWeight: FontWeight.w500,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                if (_isCompanyAccount)
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed:
+                            _isMetaActionBusy ? null : _launchMetaConnect,
+                        icon: const Icon(Icons.login_rounded),
+                        label: Text(
+                          status == 'connected'
+                              ? 'Reconectar Meta'
+                              : 'Conectar Meta',
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              Theme.of(context).colorScheme.tertiary,
+                          foregroundColor:
+                              Theme.of(context).colorScheme.outline,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isDesktop ? 20 : 16,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(25),
+                          ),
+                        ),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: _isMetaActionBusy || status == 'nao_conectado'
+                            ? null
+                            : _disconnectMeta,
+                        icon: const Icon(Icons.link_off_rounded),
+                        label: const Text('Desconectar'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor:
+                              Theme.of(context).colorScheme.error,
+                          foregroundColor:
+                              Theme.of(context).colorScheme.outline,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isDesktop ? 20 : 16,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(25),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    'Somente a conta principal da empresa pode conectar ou desconectar a integração.',
+                    style: TextStyle(
+                      fontFamily: 'Poppins',
+                      fontSize: isDesktop ? 15 : 13,
+                      fontWeight: FontWeight.w500,
+                      color: Theme.of(context)
+                          .colorScheme
+                          .onSecondary
+                          .withOpacity(0.78),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _listenToUserData() {
@@ -296,6 +741,47 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildLogoutButton(bool isDesktop) {
+    return Align(
+      alignment: Alignment.center,
+      child: ElevatedButton.icon(
+        onPressed: _showLogoutConfirmationDialog,
+        icon: Icon(
+          Icons.exit_to_app,
+          color: Theme.of(context).colorScheme.outline,
+          size: isDesktop ? 30 : 24,
+        ),
+        label: Text(
+          'Logout',
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: isDesktop ? 20 : 18,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
+            color: Theme.of(context).colorScheme.outline,
+          ),
+        ),
+        style: ElevatedButton.styleFrom(
+          padding: EdgeInsetsDirectional.fromSTEB(
+            isDesktop ? 35 : 30,
+            isDesktop ? 20 : 15,
+            isDesktop ? 35 : 30,
+            isDesktop ? 20 : 15,
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          elevation: 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(25),
+          ),
+          side: const BorderSide(
+            color: Colors.transparent,
+            width: 1,
+          ),
+        ),
+      ),
     );
   }
 
@@ -541,29 +1027,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
     return ConnectivityBanner(
       child: Scaffold(
-        bottomNavigationBar: isDesktop
-            ? null // Sem bottomNavBar no desktop
-            : Container(
-                color: Theme.of(context).colorScheme.error,
-                padding: EdgeInsets.symmetric(vertical: 10, horizontal: 20),
-                child: InkWell(
-                  onTap: _showLogoutConfirmationDialog,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.exit_to_app, color: Colors.white),
-                      SizedBox(width: 8),
-                      Text(
-                        'Logout',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
         body: isDesktop
             ? Center(
                 child: Container(
@@ -741,6 +1204,10 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                               SizedBox(height: 30),
                             ],
+                            if (_companyId != null) ...[
+                              _buildMetaIntegrationSection(isDesktop),
+                              SizedBox(height: 40),
+                            ],
                             SizedBox(height: 40),
                             _buildNotificationToggle(isDesktop),
                             SizedBox(height: 40),
@@ -828,47 +1295,11 @@ class _SettingsPageState extends State<SettingsPage> {
                                             ),
                                     ),
 
-                                    ElevatedButton.icon(
-                                      onPressed: _showLogoutConfirmationDialog,
-                                      icon: Icon(
-                                        Icons.exit_to_app,
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .outline,
-                                        size: 30,
-                                      ),
-                                      label: Text(
-                                        'Logout',
-                                        style: TextStyle(
-                                          fontFamily: 'Poppins',
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 0,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .outline,
-                                        ),
-                                      ),
-                                      style: ElevatedButton.styleFrom(
-                                        padding: EdgeInsetsDirectional.fromSTEB(
-                                            35, 20, 35, 20),
-                                        backgroundColor: Theme.of(context)
-                                            .colorScheme
-                                            .error,
-                                        elevation: 3,
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(25),
-                                        ),
-                                        side: BorderSide(
-                                          color: Colors.transparent,
-                                          width: 1,
-                                        ),
-                                      ),
-                                    ),
                                   ],
                                 ),
                               ),
+                            SizedBox(height: 30),
+                            _buildLogoutButton(true),
                           ],
                         ),
                       ],
@@ -1047,6 +1478,10 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ),
                                   SizedBox(height: 20),
                                 ],
+                                if (_companyId != null) ...[
+                                  _buildMetaIntegrationSection(false),
+                                  SizedBox(height: 30),
+                                ],
                                 SizedBox(height: 30),
                                 _buildNotificationToggle(false),
                                 SizedBox(height: 30),
@@ -1148,6 +1583,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                       ],
                                     ),
                                   ),
+                                SizedBox(height: 30),
+                                _buildLogoutButton(false),
                               ],
                             ),
                           ],

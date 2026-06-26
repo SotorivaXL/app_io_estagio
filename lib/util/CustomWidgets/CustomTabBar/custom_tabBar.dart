@@ -7,14 +7,15 @@ import 'package:app_io/features/screens/panel/painel_adm.dart';
 import 'package:app_io/util/CustomWidgets/BirthdayAnimationPopup/birthday_animation_popup.dart';
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
 import 'package:app_io/util/CustomWidgets/TutorialPopup/tutorial_popup.dart';
-import 'package:bottom_navy_bar/bottom_navy_bar.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Type;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class CustomTabBarPage extends StatefulWidget {
+  const CustomTabBarPage({super.key});
+
   @override
   _CustomTabBarPageState createState() => _CustomTabBarPageState();
 }
@@ -54,7 +55,7 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
 
     if (!tutorialShown) {
       WidgetsBinding.instance.addPostFrameCallback(
-            (_) {
+        (_) {
           showDialog(
             context: context,
             barrierDismissible: false,
@@ -74,6 +75,18 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
 
   int getPageIndexByType(Type pageType) {
     return _pages.indexWhere((page) => page.runtimeType == pageType);
+  }
+
+  void _openSettingsPage() {
+    final pageIndex = getPageIndexByType(SettingsPage);
+    if (pageIndex == -1 || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _currentIndex = pageIndex;
+    });
+    _pageController.jumpToPage(pageIndex);
   }
 
   void _listenToPermissionsChanges() {
@@ -112,7 +125,6 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
   void updateAdmPanelAccess() {
     hasAdmPanelAccess = hasGerenciarParceirosAccess ||
         hasGerenciarColaboradoresAccess ||
-        hasConfigurarDashAccess ||
         hasCriarFormAccess ||
         hasCriarCampanhaAccess;
   }
@@ -134,7 +146,6 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
 
     bool newHasAdmPanelAccess = newHasGerenciarParceirosAccess ||
         newHasGerenciarColaboradoresAccess ||
-        newHasConfigurarDashAccess ||
         newHasCriarFormAccess ||
         newHasCriarCampanhaAccess;
 
@@ -152,7 +163,7 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
     List<Widget> newPages = [];
 
     if (newHasDashboardAccess) {
-      newPages.add(DashboardPage());
+      newPages.add(DashboardPage(onOpenSettings: _openSettingsPage));
     }
 
     if (newHasLeadsAccess) {
@@ -195,7 +206,7 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
       if (_pages[_currentIndex] is AdminPanelPage) {
         return 'Painel Administrativo';
       } else if (_pages[_currentIndex] is DashboardPage) {
-        return 'Início';
+        return 'Dashboard';
       } else if (_pages[_currentIndex] is LeadsPage) {
         return 'Leads';
       } else if (_pages[_currentIndex] is SettingsPage) {
@@ -228,7 +239,7 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
     String? birthday;
 
     final userDoc =
-    await FirebaseFirestore.instance.collection('users').doc(uid).get();
+        await FirebaseFirestore.instance.collection('users').doc(uid).get();
     if (userDoc.exists) {
       birthday = userDoc.data()?['birth'];
     } else {
@@ -250,8 +261,7 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
 
         if (birthDay == today.day && birthMonth == today.month) {
           final prefs = await SharedPreferences.getInstance();
-          final key =
-              'birthday_shown_$uid${today.toIso8601String()}';
+          final key = 'birthday_shown_$uid${today.toIso8601String()}';
 
           final shownToday = prefs.getBool(key) ?? false;
 
@@ -286,55 +296,52 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
         appBar: isDesktop
             ? null // Remove o AppBar no desktop
             : PreferredSize(
-          preferredSize: Size.fromHeight(
-              (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0)),
-          child: Opacity(
-            opacity: (1.0 - (_scrollOffset / 40)).clamp(0.0, 1.0),
-            child: AppBar(
-              toolbarHeight:
-              (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0),
-              title: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _getPrefix(),
-                        style: TextStyle(
-                          fontFamily: 'BrandingSF',
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSecondary,
+                preferredSize: Size.fromHeight(
+                    (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0)),
+                child: Opacity(
+                  opacity: (1.0 - (_scrollOffset / 40)).clamp(0.0, 1.0),
+                  child: AppBar(
+                    toolbarHeight:
+                        (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0),
+                    title: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _getPrefix(),
+                              style: TextStyle(
+                                fontFamily: 'BrandingSF',
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                                color:
+                                    Theme.of(context).colorScheme.onSecondary,
+                              ),
+                            ),
+                            Text(
+                              _getTitle(),
+                              key: ValueKey<String>(_getTitle()),
+                              style: TextStyle(
+                                fontFamily: 'BrandingSF',
+                                fontWeight: FontWeight.w700,
+                                fontSize: 30,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .surfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      Text(
-                        _getTitle(),
-                        key: ValueKey<String>(_getTitle()),
-                        style: TextStyle(
-                          fontFamily: 'BrandingSF',
-                          fontWeight: FontWeight.w700,
-                          fontSize: 30,
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceVariant,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
+                    centerTitle: false,
+                    automaticallyImplyLeading: false,
+                    backgroundColor: Theme.of(context).colorScheme.secondary,
+                    foregroundColor: Theme.of(context).colorScheme.outline,
                   ),
-                ],
+                ),
               ),
-              centerTitle: false,
-              automaticallyImplyLeading: false,
-              backgroundColor:
-              Theme.of(context).colorScheme.secondary,
-              foregroundColor:
-              Theme.of(context).colorScheme.outline,
-            ),
-          ),
-        ),
         body: Row(
           children: [
             if (isDesktop) _buildDesktopSidebar(),
@@ -362,36 +369,18 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
         bottomNavigationBar: isDesktop
             ? null // Remove a barra de navegação inferior no desktop
             : SizedBox(
-          height: (!kIsWeb && Platform.isIOS)
-              ? (111 - (_scrollOffset / 2))
-              .clamp(0.0, 111)
-              .ceilToDouble()
-              : (79 - (_scrollOffset / 2))
-              .clamp(0.0, 79)
-              .ceilToDouble(),
-          child: Opacity(
-            opacity: (1.0 - (_scrollOffset / 40)).clamp(0.0, 1.0),
-            child: BottomNavyBar(
-              backgroundColor:
-              Theme.of(context).colorScheme.secondary,
-              showInactiveTitle: false,
-              selectedIndex: _currentIndex,
-              showElevation: true,
-              itemCornerRadius: 24,
-              iconSize: 25,
-              curve: Curves.easeIn,
-              onItemSelected: (index) {
-                if (mounted) {
-                  setState(() {
-                    _currentIndex = index;
-                  });
-                  _pageController.jumpToPage(index);
-                }
-              },
-              items: _buildBottomNavyBarItems(),
-            ),
-          ),
-        ),
+                height: (!kIsWeb && Platform.isIOS)
+                    ? (102 - (_scrollOffset / 2))
+                        .clamp(82.0, 102.0)
+                        .ceilToDouble()
+                    : (90 - (_scrollOffset / 2))
+                        .clamp(72.0, 90.0)
+                        .ceilToDouble(),
+                child: Opacity(
+                  opacity: (1.0 - (_scrollOffset / 40)).clamp(0.0, 1.0),
+                  child: _buildMobileBottomNav(),
+                ),
+              ),
       ),
     );
   }
@@ -464,32 +453,33 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
             child: Container(
               decoration: isSelected
                   ? BoxDecoration(
-                color: Theme.of(context)
-                    .colorScheme
-                    .primary, // Fundo roxo com opacidade ajustável
-                borderRadius: BorderRadius.only(
-                  topRight: Radius.circular(8),
-                  bottomRight: Radius.circular(8),
-                  bottomLeft: Radius.circular(8),
-                  topLeft: Radius.circular(8),
-                ), // Bordas arredondadas no lado direito
-              )
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary, // Fundo roxo com opacidade ajustável
+                      borderRadius: BorderRadius.only(
+                        topRight: Radius.circular(8),
+                        bottomRight: Radius.circular(8),
+                        bottomLeft: Radius.circular(8),
+                        topLeft: Radius.circular(8),
+                      ), // Bordas arredondadas no lado direito
+                    )
                   : null,
               padding: _isSidebarExpanded
-                  ? EdgeInsets.only(
-                  left: 15, right: 15, top: 20, bottom: 20)
-              // Padding para barra expandida
+                  ? EdgeInsets.only(left: 15, right: 15, top: 20, bottom: 20)
+                  // Padding para barra expandida
                   : EdgeInsets.symmetric(
-                  horizontal: 0, vertical: 20), // Padding para barra recolhida
+                      horizontal: 0,
+                      vertical: 20), // Padding para barra recolhida
               margin: _isSidebarExpanded
                   ? EdgeInsets.only(
-                  right: 16) // Margem à direita para barra expandida
+                      right: 16) // Margem à direita para barra expandida
                   : EdgeInsets.only(
-                  right: 8, left: 8), // Margem à direita para barra recolhida
+                      right: 8,
+                      left: 8), // Margem à direita para barra recolhida
               child: Row(
                 mainAxisAlignment: _isSidebarExpanded
                     ? MainAxisAlignment.start
-                // Alinha ícone e texto à esquerda
+                    // Alinha ícone e texto à esquerda
                     : MainAxisAlignment.center,
                 // Centraliza ícone quando recolhido
                 children: [
@@ -524,72 +514,177 @@ class _CustomTabBarPageState extends State<CustomTabBarPage>
 
     // Adiciona os itens com base nas permissões
     if (hasDashboardAccess) {
-      items.add(buildSidebarItem(Icons.dashboard, 'Início', DashboardPage));
+      items.add(buildSidebarItem(
+          Icons.dashboard_rounded, 'Dashboard', DashboardPage));
     }
 
     if (hasLeadsAccess) {
-      items.add(buildSidebarItem(Icons.people, 'Leads', LeadsPage));
+      items.add(buildSidebarItem(Icons.people_alt_rounded, 'Leads', LeadsPage));
     }
 
     if (hasAdmPanelAccess) {
-      items.add(
-          buildSidebarItem(Icons.admin_panel_settings, 'Painel Adm', AdminPanelPage));
+      items.add(buildSidebarItem(
+          Icons.admin_panel_settings_rounded, 'Painel Adm', AdminPanelPage));
     }
 
-    items.add(buildSidebarItem(Icons.settings, 'Configurações', SettingsPage));
+    items.add(buildSidebarItem(
+        Icons.settings_rounded, 'Configurações', SettingsPage));
 
     return items;
   }
 
-  List<BottomNavyBarItem> _buildBottomNavyBarItems() {
-    List<BottomNavyBarItem> items = [];
+  Widget _buildMobileBottomNav() {
+    final items = _buildMobileNavItems();
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.secondary,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.16),
+            blurRadius: 14,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            children: [
+              for (var index = 0; index < items.length; index++)
+                Expanded(
+                  child: _buildMobileBottomNavItem(
+                    item: items[index],
+                    isSelected: _currentIndex == index,
+                    onTap: () {
+                      if (!mounted) return;
+                      setState(() {
+                        _currentIndex = index;
+                      });
+                      _pageController.jumpToPage(index);
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<_MobileNavItemData> _buildMobileNavItems() {
+    final items = <_MobileNavItemData>[];
 
     if (hasDashboardAccess) {
       items.add(
-        BottomNavyBarItem(
-          icon: Icon(Icons.dashboard),
-          title: Text('Início'),
-          inactiveColor: Theme.of(context).colorScheme.onSecondary,
-          activeColor: Theme.of(context).colorScheme.tertiary,
-          textAlign: TextAlign.center,
+        const _MobileNavItemData(
+          icon: Icons.dashboard_rounded,
+          label: 'Dashboard',
         ),
       );
     }
 
     if (hasLeadsAccess) {
       items.add(
-        BottomNavyBarItem(
-          icon: Icon(Icons.people),
-          title: Text('Leads'),
-          inactiveColor: Theme.of(context).colorScheme.onSecondary,
-          activeColor: Theme.of(context).colorScheme.tertiary,
-          textAlign: TextAlign.center,
+        const _MobileNavItemData(
+          icon: Icons.people_alt_rounded,
+          label: 'Leads',
         ),
       );
     }
 
     if (hasAdmPanelAccess) {
       items.add(
-        BottomNavyBarItem(
-          icon: Icon(Icons.admin_panel_settings),
-          title: Text('Painel Adm'),
-          inactiveColor: Theme.of(context).colorScheme.onSecondary,
-          activeColor: Theme.of(context).colorScheme.tertiary,
-          textAlign: TextAlign.center,
+        const _MobileNavItemData(
+          icon: Icons.admin_panel_settings_rounded,
+          label: 'Painel Adm',
         ),
       );
     }
 
     items.add(
-      BottomNavyBarItem(
-        icon: Icon(Icons.settings),
-        title: Text('Config.'),
-        inactiveColor: Theme.of(context).colorScheme.onSecondary,
-        activeColor: Theme.of(context).colorScheme.tertiary,
-        textAlign: TextAlign.center,
+      const _MobileNavItemData(
+        icon: Icons.settings_rounded,
+        label: 'Config.',
       ),
     );
 
     return items;
   }
+
+  Widget _buildMobileBottomNavItem({
+    required _MobileNavItemData item,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    final activeColor = Theme.of(context).colorScheme.tertiary;
+    final inactiveColor = Theme.of(context).colorScheme.onSecondary;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final compact = constraints.maxHeight < 64;
+
+          return Container(
+            padding: EdgeInsets.symmetric(
+              vertical: compact ? 4 : 6,
+              horizontal: 4,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  item.icon,
+                  size: compact ? 18 : 21,
+                  color: isSelected ? activeColor : inactiveColor,
+                ),
+                SizedBox(height: compact ? 2 : 4),
+                Text(
+                  _formatNavLabel(item.label),
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: compact ? 9.5 : 11,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? activeColor : inactiveColor,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  String _formatNavLabel(String label) {
+    const maxLength = 10;
+
+    if (label.length <= maxLength) {
+      return label;
+    }
+
+    return '${label.substring(0, maxLength - 1)}…';
+  }
+}
+
+class _MobileNavItemData {
+  const _MobileNavItemData({
+    required this.icon,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String label;
 }

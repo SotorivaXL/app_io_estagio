@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
 import 'package:app_io/util/CustomWidgets/LeadCard/lead_card.dart';
 import 'package:app_io/util/utils.dart';
@@ -8,9 +11,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:open_file/open_file.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shimmer/shimmer.dart';
 
 class LeadsPage extends StatefulWidget {
+  const LeadsPage({super.key});
+
   @override
   _LeadsPageState createState() => _LeadsPageState();
 }
@@ -29,6 +36,7 @@ class _LeadsPageState extends State<LeadsPage> {
   int totalLeads = 0; // Inicialmente zero
   bool areLeadsLoaded = false;
   List<Map<String, dynamic>> leadsData = [];
+  bool _isExportingCsv = false;
   String _searchQuery = ''; // Variável de pesquisa
 
   final ScrollController _scrollController = ScrollController();
@@ -120,7 +128,8 @@ class _LeadsPageState extends State<LeadsPage> {
       } else {
         // Filtra os leads com base na pesquisa
         leadsData = allLeads
-            .where((lead) => (lead['nome']?.toLowerCase() ?? '').contains(_searchQuery))
+            .where((lead) =>
+                (lead['nome']?.toLowerCase() ?? '').contains(_searchQuery))
             .toList();
       }
       totalLeads = leadsData.length; // Atualiza o total com base em leadsData
@@ -130,14 +139,15 @@ class _LeadsPageState extends State<LeadsPage> {
   Widget _buildSearchIcon() {
     return _searchQuery.isNotEmpty
         ? IconButton(
-      icon: Icon(Icons.close),
-      onPressed: () {
-        setState(() {
-          _searchQuery = '';
-          leadsData = List<Map<String, dynamic>>.from(allLeads); // Reset leadsData
-        });
-      },
-    )
+            icon: Icon(Icons.close),
+            onPressed: () {
+              setState(() {
+                _searchQuery = '';
+                leadsData = List<Map<String, dynamic>>.from(
+                    allLeads); // Reset leadsData
+              });
+            },
+          )
         : Icon(Icons.search);
   }
 
@@ -145,7 +155,8 @@ class _LeadsPageState extends State<LeadsPage> {
     final allLeads = await _getAllLeadsStream(empresaId).first;
     setState(() {
       this.allLeads = allLeads; // Salva todos os leads
-      leadsData = List<Map<String, dynamic>>.from(allLeads); // Exibe todos os leads inicialmente
+      leadsData = List<Map<String, dynamic>>.from(
+          allLeads); // Exibe todos os leads inicialmente
       totalLeads = leadsData.length; // Inicializa o total de leads
       areLeadsLoaded = true;
     });
@@ -190,7 +201,8 @@ class _LeadsPageState extends State<LeadsPage> {
       } finally {
         // Aguarde pelo menos 1 segundo antes de remover o carregamento
         Future.delayed(Duration(seconds: 1), () {
-          if (mounted) { // Verifica se o widget ainda está montado
+          if (mounted) {
+            // Verifica se o widget ainda está montado
             setState(() {
               isLoading = false;
             });
@@ -214,7 +226,7 @@ class _LeadsPageState extends State<LeadsPage> {
         .get();
 
     List<Stream<List<Map<String, dynamic>>>> leadStreams =
-    campaignsSnapshot.docs.map((campaignDoc) {
+        campaignsSnapshot.docs.map((campaignDoc) {
       return campaignDoc.reference
           .collection('leads')
           .snapshots()
@@ -245,15 +257,13 @@ class _LeadsPageState extends State<LeadsPage> {
     });
   }
 
-  void _showLeadDetails(
-      BuildContext context,
-      Map<String, dynamic> leadData,
+  void _showLeadDetails(BuildContext context, Map<String, dynamic> leadData,
       Function(String) onStatusChanged) {
     print('Exibindo detalhes do lead: ${leadData['leadId']}');
 
     // Cria uma cópia completa dos dados para restauração posterior
     final Map<String, dynamic> originalLeadData =
-    Map<String, dynamic>.from(leadData);
+        Map<String, dynamic>.from(leadData);
 
     // Variáveis para exibição
     String? formattedDate;
@@ -262,7 +272,7 @@ class _LeadsPageState extends State<LeadsPage> {
       final timestamp = originalLeadData['timestamp'] as Timestamp;
       final dateTime = timestamp.toDate();
       formattedDate =
-      'Entrou em ${DateFormat('dd/MM/yyyy').format(dateTime)} às ${DateFormat('HH:mm').format(dateTime)}';
+          'Entrou em ${DateFormat('dd/MM/yyyy').format(dateTime)} às ${DateFormat('HH:mm').format(dateTime)}';
     }
 
     final String? nome = originalLeadData['nome'];
@@ -316,13 +326,13 @@ class _LeadsPageState extends State<LeadsPage> {
               child: ConstrainedBox(
                 constraints: isDesktop
                     ? BoxConstraints(
-                  maxWidth: 600, // Define a largura máxima para desktop
-                  maxHeight: 600, // Define a altura máxima para desktop
-                )
+                        maxWidth: 600, // Define a largura máxima para desktop
+                        maxHeight: 600, // Define a altura máxima para desktop
+                      )
                     : BoxConstraints(
-                  maxWidth: double.infinity,
-                  maxHeight: double.infinity,
-                ),
+                        maxWidth: double.infinity,
+                        maxHeight: double.infinity,
+                      ),
                 child: SingleChildScrollView(
                   child: Padding(
                     padding: const EdgeInsets.all(16.0),
@@ -339,7 +349,8 @@ class _LeadsPageState extends State<LeadsPage> {
                                 fontFamily: 'Poppins',
                                 fontWeight: FontWeight.w700,
                                 fontSize: 24, // Aumentado para desktop
-                                color: Theme.of(context).colorScheme.onSecondary,
+                                color:
+                                    Theme.of(context).colorScheme.onSecondary,
                                 overflow: TextOverflow.ellipsis,
                               ),
                               maxLines: 1,
@@ -367,7 +378,7 @@ class _LeadsPageState extends State<LeadsPage> {
                                   leadId,
                                   empresaId,
                                   campaignId,
-                                      (newStatus) {
+                                  (newStatus) {
                                     FirebaseFirestore.instance
                                         .collection('empresas')
                                         .doc(empresaId)
@@ -375,10 +386,12 @@ class _LeadsPageState extends State<LeadsPage> {
                                         .doc(campaignId)
                                         .collection('leads')
                                         .doc(leadId)
-                                        .update({'status': newStatus}).then((_) {
+                                        .update({'status': newStatus}).then(
+                                            (_) {
                                       Navigator.of(context)
                                           .pop(); // Fecha o popup automaticamente
-                                      onStatusChanged(newStatus); // Atualiza o card sem recarregar
+                                      onStatusChanged(
+                                          newStatus); // Atualiza o card sem recarregar
                                     }).catchError((e) {
                                       showErrorDialog(
                                           context,
@@ -392,7 +405,8 @@ class _LeadsPageState extends State<LeadsPage> {
                                 label: Text(
                                   status,
                                   style: TextStyle(
-                                    color: Theme.of(context).colorScheme.outline,
+                                    color:
+                                        Theme.of(context).colorScheme.outline,
                                     fontFamily: 'Poppins',
                                     fontSize: 16, // Aumentado para desktop
                                     fontWeight: FontWeight.w500,
@@ -419,18 +433,15 @@ class _LeadsPageState extends State<LeadsPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (nome != null)
-                                _buildDetailRow(
-                                    'Nome', nome, context,
+                                _buildDetailRow('Nome', nome, context,
                                     maxLines: isDesktop ? 1 : 2,
                                     fontSize: isDesktop ? 18 : 16),
                               if (email != null)
-                                _buildDetailRow(
-                                    'E-mail', email, context,
+                                _buildDetailRow('E-mail', email, context,
                                     maxLines: isDesktop ? 1 : 2,
                                     fontSize: isDesktop ? 18 : 16),
                               if (whatsapp != null)
-                                _buildDetailRow(
-                                    'WhatsApp', whatsapp, context,
+                                _buildDetailRow('WhatsApp', whatsapp, context,
                                     maxLines: isDesktop ? 1 : 2,
                                     fontSize: isDesktop ? 18 : 16),
                               // Depois (com a formatação do label):
@@ -440,8 +451,7 @@ class _LeadsPageState extends State<LeadsPage> {
                                     entry.value.toString(),
                                     context,
                                     maxLines: isDesktop ? 2 : 1,
-                                    fontSize: isDesktop ? 18 : 16
-                                );
+                                    fontSize: isDesktop ? 18 : 16);
                               }).toList(),
                             ],
                           ),
@@ -463,7 +473,8 @@ class _LeadsPageState extends State<LeadsPage> {
                                       content: Text(
                                         'Tem certeza de que deseja deletar este lead?',
                                         style: TextStyle(
-                                            fontFamily: 'Poppins', fontSize: 16),
+                                            fontFamily: 'Poppins',
+                                            fontSize: 16),
                                       ),
                                       actions: [
                                         TextButton(
@@ -487,9 +498,14 @@ class _LeadsPageState extends State<LeadsPage> {
                                             print(
                                                 'Usuário confirmou deleção para o lead: $leadId');
                                             Navigator.pop(dialogContext);
-                                            Navigator.pop(context); // Fecha o popup de detalhes
-                                            _deleteLead(context, empresaId, campaignId,
-                                                leadId, originalLeadData);
+                                            Navigator.pop(
+                                                context); // Fecha o popup de detalhes
+                                            _deleteLead(
+                                                context,
+                                                empresaId,
+                                                campaignId,
+                                                leadId,
+                                                originalLeadData);
                                           },
                                           child: Text(
                                             'Deletar',
@@ -502,8 +518,9 @@ class _LeadsPageState extends State<LeadsPage> {
                                             ),
                                           ),
                                           style: ElevatedButton.styleFrom(
-                                            backgroundColor:
-                                            Theme.of(context).colorScheme.error,
+                                            backgroundColor: Theme.of(context)
+                                                .colorScheme
+                                                .error,
                                           ),
                                         ),
                                       ],
@@ -522,13 +539,14 @@ class _LeadsPageState extends State<LeadsPage> {
                               ),
                               style: ElevatedButton.styleFrom(
                                 backgroundColor:
-                                Theme.of(context).colorScheme.error,
+                                    Theme.of(context).colorScheme.error,
                               ),
                             ),
                             const SizedBox(width: 10),
                             TextButton(
                               onPressed: () {
-                                print('Botão "Fechar" pressionado para o lead: $leadId');
+                                print(
+                                    'Botão "Fechar" pressionado para o lead: $leadId');
                                 Navigator.pop(context);
                               },
                               child: Text(
@@ -536,7 +554,8 @@ class _LeadsPageState extends State<LeadsPage> {
                                 style: TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 16, // Aumentado para desktop
-                                  color: Theme.of(context).colorScheme.onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                               ),
                             ),
@@ -554,14 +573,13 @@ class _LeadsPageState extends State<LeadsPage> {
     );
   }
 
-
   Widget _buildDetailRow(
-      String label,
-      String value,
-      BuildContext context, {
-        int maxLines = 2,
-        double fontSize = 16, // Novo parâmetro para tamanho da fonte
-      }) {
+    String label,
+    String value,
+    BuildContext context, {
+    int maxLines = 2,
+    double fontSize = 16, // Novo parâmetro para tamanho da fonte
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12.0),
       child: Column(
@@ -604,42 +622,43 @@ class _LeadsPageState extends State<LeadsPage> {
           padding: EdgeInsetsDirectional.fromSTEB(10, 20, 10, 0),
           child: isDesktop
               ? Container(
-            constraints: BoxConstraints(
-              maxWidth: 1850, // Define a largura máxima para desktop
-            ),
-            padding: EdgeInsets.symmetric(horizontal: 50), // 50px de padding nas laterais
-            child: isLoading
-                ? CustomScrollView(
-              slivers: [
-                _buildShimmerEffect(),
-              ],
-            )
-                : (empresaId == null
-                ? Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 20.0),
-                child: Text(
-                  'Erro: Empresa não encontrada.',
-                  style: TextStyle(
-                    fontSize: 18,
-                    color: Colors.red,
-                    fontWeight: FontWeight.bold,
+                  constraints: BoxConstraints(
+                    maxWidth: 1850, // Define a largura máxima para desktop
                   ),
-                ),
-              ),
-            )
-                : _buildCampanhasStream(empresaId!)),
-          )
+                  padding: EdgeInsets.symmetric(
+                      horizontal: 50), // 50px de padding nas laterais
+                  child: isLoading
+                      ? CustomScrollView(
+                          slivers: [
+                            _buildShimmerEffect(),
+                          ],
+                        )
+                      : (empresaId == null
+                          ? Align(
+                              alignment: Alignment.topCenter,
+                              child: Padding(
+                                padding: const EdgeInsets.only(top: 20.0),
+                                child: Text(
+                                  'Erro: Empresa não encontrada.',
+                                  style: TextStyle(
+                                    fontSize: 18,
+                                    color: Colors.red,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : _buildCampanhasStream(empresaId!)),
+                )
               : isLoading
-              ? CustomScrollView(
-            slivers: [
-              _buildShimmerEffect(),
-            ],
-          )
-              : (empresaId == null
-              ? Center(child: Text('Erro: Empresa não encontrada.'))
-              : _buildCampanhasStream(empresaId!)),
+                  ? CustomScrollView(
+                      slivers: [
+                        _buildShimmerEffect(),
+                      ],
+                    )
+                  : (empresaId == null
+                      ? Center(child: Text('Erro: Empresa não encontrada.'))
+                      : _buildCampanhasStream(empresaId!)),
         ),
       ),
     );
@@ -669,18 +688,18 @@ class _LeadsPageState extends State<LeadsPage> {
           if (selectedStatus == 'Aguardando') {
             // Contar leads com status 'Aguardando'
             QuerySnapshot leadsSnapshotAguardando =
-            await leadsRef.where('status', isEqualTo: 'Aguardando').get();
+                await leadsRef.where('status', isEqualTo: 'Aguardando').get();
 
             // Contar leads sem o campo 'status'
             QuerySnapshot leadsSnapshotSemStatus =
-            await leadsRef.where('status', isEqualTo: null).get();
+                await leadsRef.where('status', isEqualTo: null).get();
 
             leadsCount += leadsSnapshotAguardando.docs.length +
                 leadsSnapshotSemStatus.docs.length;
           } else {
             // Contar leads com status igual ao selecionado
             QuerySnapshot leadsSnapshot =
-            await leadsRef.where('status', isEqualTo: selectedStatus).get();
+                await leadsRef.where('status', isEqualTo: selectedStatus).get();
 
             leadsCount += leadsSnapshot.docs.length;
           }
@@ -727,6 +746,292 @@ class _LeadsPageState extends State<LeadsPage> {
     await _updateTotalLeads(); // Atualiza totalLeads com base nos filtros atuais
   }
 
+  List<Map<String, dynamic>> _applyLocalLeadFilters(
+      List<Map<String, dynamic>> sourceLeads) {
+    final filteredLeads = sourceLeads.where((leadData) {
+      final status = leadData['status'] ?? 'Aguardando';
+      final nome = leadData['nome']?.toString().toLowerCase() ?? '';
+
+      return (selectedStatus == null ||
+              selectedStatus == 'Sem Filtros' ||
+              status == selectedStatus) &&
+          (selectedCampaignId == null ||
+              leadData['campaignId'] == selectedCampaignId) &&
+          nome.contains(_searchQuery);
+    }).toList();
+
+    filteredLeads.sort((a, b) {
+      final timestampA = a['timestamp'] is Timestamp
+          ? a['timestamp'] as Timestamp
+          : Timestamp.now();
+      final timestampB = b['timestamp'] is Timestamp
+          ? b['timestamp'] as Timestamp
+          : Timestamp.now();
+      return timestampB.compareTo(timestampA);
+    });
+
+    return filteredLeads;
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchLeadsForCsv() async {
+    if (empresaId == null) {
+      return [];
+    }
+
+    final campaignsRef = FirebaseFirestore.instance
+        .collection('empresas')
+        .doc(empresaId)
+        .collection('campanhas');
+
+    final List<Map<String, dynamic>> collectedLeads = [];
+
+    if (selectedCampaignId != null) {
+      final campaignDoc = await campaignsRef.doc(selectedCampaignId).get();
+      if (!campaignDoc.exists) {
+        return [];
+      }
+
+      final leadsSnapshot = await campaignDoc.reference
+          .collection('leads')
+          .orderBy('timestamp', descending: true)
+          .get();
+
+      for (final leadDoc in leadsSnapshot.docs) {
+        final leadData = Map<String, dynamic>.from(leadDoc.data());
+        leadData['leadId'] = leadDoc.id;
+        leadData['campaignId'] = selectedCampaignId;
+        leadData['empresaId'] = empresaId;
+        leadData['nome_campanha'] =
+            campaignDoc.data()?['nome_campanha'] ?? selectedCampaignName ?? '';
+        leadData['timestamp'] = leadData['timestamp'] ?? Timestamp.now();
+        leadData['status'] = leadData['status'] ?? 'Aguardando';
+        collectedLeads.add(leadData);
+      }
+    } else {
+      final campaignsSnapshot = await campaignsRef.get();
+
+      for (final campaignDoc in campaignsSnapshot.docs) {
+        final leadsSnapshot = await campaignDoc.reference
+            .collection('leads')
+            .orderBy('timestamp', descending: true)
+            .get();
+
+        for (final leadDoc in leadsSnapshot.docs) {
+          final leadData = Map<String, dynamic>.from(leadDoc.data());
+          leadData['leadId'] = leadDoc.id;
+          leadData['campaignId'] = campaignDoc.id;
+          leadData['empresaId'] = empresaId;
+          leadData['nome_campanha'] = leadData['nome_campanha'] ??
+              campaignDoc.data()['nome_campanha'] ??
+              '';
+          leadData['timestamp'] = leadData['timestamp'] ?? Timestamp.now();
+          leadData['status'] = leadData['status'] ?? 'Aguardando';
+          collectedLeads.add(leadData);
+        }
+      }
+    }
+
+    return _applyLocalLeadFilters(collectedLeads);
+  }
+
+  String _normalizeLeadValueForCsv(dynamic value) {
+    if (value == null) {
+      return '';
+    }
+
+    if (value is Timestamp) {
+      final dateTime = value.toDate();
+      return DateFormat('dd/MM/yyyy HH:mm').format(dateTime);
+    }
+
+    if (value is DateTime) {
+      return DateFormat('dd/MM/yyyy HH:mm').format(value);
+    }
+
+    if (value is List) {
+      return value.map(_normalizeLeadValueForCsv).join(' | ');
+    }
+
+    if (value is Map) {
+      return jsonEncode(value);
+    }
+
+    return value.toString();
+  }
+
+  String _escapeCsvField(String value) {
+    final sanitized = value.replaceAll('"', '""');
+    return '"$sanitized"';
+  }
+
+  String _formatCsvHeader(String key) {
+    switch (key) {
+      case 'timestamp':
+        return 'Data de Entrada';
+      case 'nome_campanha':
+        return 'Campanha';
+      case 'leadId':
+        return 'Lead ID';
+      case 'campaignId':
+        return 'Campaign ID';
+      case 'empresaId':
+        return 'Empresa ID';
+      default:
+        return formatFieldLabel(key);
+    }
+  }
+
+  Future<void> _exportLeadsCsv() async {
+    if (_isExportingCsv) {
+      return;
+    }
+
+    setState(() {
+      _isExportingCsv = true;
+    });
+
+    try {
+      final leadsToExport = await _fetchLeadsForCsv();
+
+      if (leadsToExport.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Nenhum lead encontrado para exportar em CSV.'),
+          ),
+        );
+        return;
+      }
+
+      const preferredOrder = [
+        'timestamp',
+        'status',
+        'nome_campanha',
+        'nome',
+        'email',
+        'whatsapp',
+      ];
+      const excludedKeys = {
+        'redirect_url',
+      };
+
+      final dynamicKeys = <String>{};
+      for (final lead in leadsToExport) {
+        dynamicKeys.addAll(lead.keys);
+      }
+
+      dynamicKeys.removeWhere(excludedKeys.contains);
+
+      final orderedKeys = <String>[
+        ...preferredOrder.where(dynamicKeys.contains),
+        ...dynamicKeys.where((key) => !preferredOrder.contains(key)).toList()
+          ..sort(),
+      ];
+
+      final buffer = StringBuffer();
+      buffer.writeln(
+        orderedKeys
+            .map((key) => _escapeCsvField(_formatCsvHeader(key)))
+            .join(','),
+      );
+
+      for (final lead in leadsToExport) {
+        final row = orderedKeys
+            .map(
+              (key) => _escapeCsvField(
+                _normalizeLeadValueForCsv(lead[key]),
+              ),
+            )
+            .join(',');
+        buffer.writeln(row);
+      }
+
+      final directory = await getApplicationDocumentsDirectory();
+      final exportDirectory = Directory(
+        '${directory.path}${Platform.pathSeparator}exports',
+      );
+
+      if (!await exportDirectory.exists()) {
+        await exportDirectory.create(recursive: true);
+      }
+
+      final fileName =
+          'leads_${DateFormat('yyyyMMdd_HHmmss').format(DateTime.now())}.csv';
+      final file = File(
+        '${exportDirectory.path}${Platform.pathSeparator}$fileName',
+      );
+
+      await file.writeAsString(buffer.toString(), flush: true);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('CSV salvo em ${file.path}'),
+          action: SnackBarAction(
+            label: 'Abrir',
+            onPressed: () {
+              OpenFile.open(file.path);
+            },
+          ),
+        ),
+      );
+
+      await OpenFile.open(file.path);
+    } catch (e) {
+      if (!mounted) return;
+      showErrorDialog(context, 'Erro ao exportar CSV: $e', 'Erro');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isExportingCsv = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildExportCsvButton() {
+    return Tooltip(
+      message: 'Exportar CSV',
+      child: OutlinedButton.icon(
+        onPressed: _isExportingCsv ? null : _exportLeadsCsv,
+        icon: _isExportingCsv
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Theme.of(context).colorScheme.tertiary,
+                ),
+              )
+            : Icon(
+                Icons.file_download_outlined,
+                size: 18,
+                color: Theme.of(context).colorScheme.tertiary,
+              ),
+        label: Text(
+          'CSV',
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Theme.of(context).colorScheme.onSecondary,
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          side: BorderSide(
+            color: Theme.of(context).colorScheme.tertiary.withOpacity(0.35),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          backgroundColor: Theme.of(context).colorScheme.secondary,
+        ),
+      ),
+    );
+  }
+
   Widget _buildCampanhasStream(String empresaId) {
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance
@@ -767,7 +1072,8 @@ class _LeadsPageState extends State<LeadsPage> {
               pinned: false,
               floating: true,
               automaticallyImplyLeading: false,
-              expandedHeight: 130, // Aumentado para acomodar o campo de pesquisa
+              expandedHeight:
+                  130, // Aumentado para acomodar o campo de pesquisa
               backgroundColor: Theme.of(context).colorScheme.background,
               surfaceTintColor: Colors.transparent,
               elevation: 0,
@@ -784,9 +1090,11 @@ class _LeadsPageState extends State<LeadsPage> {
                         children: [
                           Expanded(
                             child: TextField(
-                              controller: _searchController, // Usa o controlador para manter o texto
+                              controller:
+                                  _searchController, // Usa o controlador para manter o texto
                               onChanged: (value) {
-                                _searchQuery = value.toLowerCase(); // Atualiza a variável de pesquisa
+                                _searchQuery = value
+                                    .toLowerCase(); // Atualiza a variável de pesquisa
                               },
                               onSubmitted: (value) {
                                 setState(() {
@@ -796,27 +1104,37 @@ class _LeadsPageState extends State<LeadsPage> {
                               decoration: InputDecoration(
                                 hintText: 'Pesquisar leads',
                                 hintStyle: TextStyle(
-                                  color: Theme.of(context).colorScheme.onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                   fontFamily: 'Poppins',
                                   fontSize: 14,
                                 ),
                                 filled: true,
-                                fillColor: Theme.of(context).colorScheme.secondary,
-                                contentPadding: EdgeInsets.symmetric(horizontal: 15, vertical: 15),
+                                fillColor:
+                                    Theme.of(context).colorScheme.secondary,
+                                contentPadding: EdgeInsets.symmetric(
+                                    horizontal: 15, vertical: 15),
                                 border: UnderlineInputBorder(
                                   borderRadius: BorderRadius.circular(15),
                                   borderSide: BorderSide.none,
                                 ),
                                 suffixIcon: IconButton(
-                                  icon: Icon(_searchQuery.isNotEmpty ? Icons.close : Icons.search),
-                                  color: Theme.of(context).colorScheme.onSecondary,
+                                  icon: Icon(_searchQuery.isNotEmpty
+                                      ? Icons.close
+                                      : Icons.search),
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                   onPressed: () {
                                     if (_searchQuery.isNotEmpty) {
                                       setState(() {
                                         _searchQuery = '';
-                                        _searchController.clear(); // Limpa o texto da barra
-                                        leadsData = List<Map<String, dynamic>>.from(allLeads); // Reseta os leads
-                                        totalLeads = leadsData.length; // Atualiza o total de leads
+                                        _searchController
+                                            .clear(); // Limpa o texto da barra
+                                        leadsData =
+                                            List<Map<String, dynamic>>.from(
+                                                allLeads); // Reseta os leads
+                                        totalLeads = leadsData
+                                            .length; // Atualiza o total de leads
                                       });
                                     } else {
                                       setState(() {
@@ -828,7 +1146,8 @@ class _LeadsPageState extends State<LeadsPage> {
                               ),
                             ),
                           ),
-                          SizedBox(width: 30), // Espaço entre a SearchBar e o texto
+                          SizedBox(
+                              width: 30), // Espaço entre a SearchBar e o texto
                           Padding(
                             padding: EdgeInsets.only(right: 10),
                             child: Column(
@@ -839,7 +1158,9 @@ class _LeadsPageState extends State<LeadsPage> {
                                     fontFamily: 'Poppins',
                                     fontSize: 14,
                                     fontWeight: FontWeight.bold,
-                                    color: Theme.of(context).colorScheme.onSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondary,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -851,7 +1172,9 @@ class _LeadsPageState extends State<LeadsPage> {
                                     fontFamily: 'Poppins',
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
-                                    color: Theme.of(context).colorScheme.onSecondary,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondary,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -879,12 +1202,14 @@ class _LeadsPageState extends State<LeadsPage> {
                                   setState(() {
                                     isLoading = true; // Ativa o Shimmer
                                     selectedCampaignId =
-                                    value == 'Todas' ? null : value;
+                                        value == 'Todas' ? null : value;
                                     selectedCampaignName = value == 'Todas'
                                         ? 'Todas'
                                         : campanhas.firstWhere((campanha) =>
-                                    campanha.id == value)['nome_campanha'];
-                                    leadsData.clear(); // Limpa os leads visíveis
+                                            campanha.id ==
+                                            value)['nome_campanha'];
+                                    leadsData
+                                        .clear(); // Limpa os leads visíveis
                                   });
 
                                   if (selectedCampaignId != null) {
@@ -939,14 +1264,14 @@ class _LeadsPageState extends State<LeadsPage> {
                               SizedBox(width: 4),
                               Text(
                                 (selectedCampaignName == null ||
-                                    selectedCampaignName == 'Todas')
+                                        selectedCampaignName == 'Todas')
                                     ? ''
                                     : selectedCampaignName!,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color:
-                                  Theme.of(context).colorScheme.onSecondary,
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
@@ -956,16 +1281,18 @@ class _LeadsPageState extends State<LeadsPage> {
                           ),
                           Row(
                             children: [
+                              _buildExportCsvButton(),
+                              SizedBox(width: 10),
                               Text(
                                 (selectedStatus == null ||
-                                    selectedStatus == 'Sem Filtros')
+                                        selectedStatus == 'Sem Filtros')
                                     ? ''
                                     : selectedStatus!,
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w500,
                                   color:
-                                  Theme.of(context).colorScheme.onSecondary,
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                                 maxLines: 1,
@@ -1035,13 +1362,13 @@ class _LeadsPageState extends State<LeadsPage> {
   Widget _buildShimmerEffect() {
     return SliverList(
       delegate: SliverChildBuilderDelegate(
-            (context, index) {
+        (context, index) {
           return Shimmer.fromColors(
             baseColor: Theme.of(context).colorScheme.onSecondaryContainer,
             highlightColor: Theme.of(context).colorScheme.onTertiaryContainer,
             child: Padding(
               padding:
-              const EdgeInsets.symmetric(vertical: 10.0, horizontal: 16.0),
+                  const EdgeInsets.symmetric(vertical: 10.0, horizontal: 16.0),
               child: Container(
                 height: 100.0,
                 decoration: BoxDecoration(
@@ -1070,8 +1397,8 @@ class _LeadsPageState extends State<LeadsPage> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           return SliverToBoxAdapter(
-              child:
-              Center(child: Text('Erro ao carregar os leads: ${snapshot.error}')));
+              child: Center(
+                  child: Text('Erro ao carregar os leads: ${snapshot.error}')));
         }
 
         if (!snapshot.hasData ||
@@ -1099,8 +1426,8 @@ class _LeadsPageState extends State<LeadsPage> {
           final nome = data['nome']?.toLowerCase() ?? '';
 
           return (selectedStatus == null ||
-              selectedStatus == 'Sem Filtros' ||
-              status == selectedStatus) &&
+                  selectedStatus == 'Sem Filtros' ||
+                  status == selectedStatus) &&
               nome.contains(_searchQuery);
         }).toList();
 
@@ -1117,7 +1444,7 @@ class _LeadsPageState extends State<LeadsPage> {
 
         return SliverList(
           delegate: SliverChildBuilderDelegate(
-                (context, index) {
+            (context, index) {
               final lead = filteredLeads[index];
               final leadData = Map<String, dynamic>.from(lead.data() as Map);
               leadData['leadId'] = lead.id;
@@ -1131,7 +1458,7 @@ class _LeadsPageState extends State<LeadsPage> {
                 onTap: (data) => _showLeadDetails(
                   context,
                   data,
-                      (newStatus) async {
+                  (newStatus) async {
                     setState(() {
                       leadData['status'] = newStatus;
                     });
@@ -1166,7 +1493,8 @@ class _LeadsPageState extends State<LeadsPage> {
 
                   await _updateTotalLeads(); // Atualiza o total após a alteração
                 },
-                statusColor: _getStatusColor(leadData['status'] ?? 'Aguardando'),
+                statusColor:
+                    _getStatusColor(leadData['status'] ?? 'Aguardando'),
               );
             },
             childCount: filteredLeads.length,
@@ -1210,8 +1538,8 @@ class _LeadsPageState extends State<LeadsPage> {
           final nome = data['nome']?.toLowerCase() ?? '';
 
           return (selectedStatus == null ||
-              selectedStatus == 'Sem Filtros' ||
-              status == selectedStatus) &&
+                  selectedStatus == 'Sem Filtros' ||
+                  status == selectedStatus) &&
               (selectedCampaignId == null ||
                   leadData['campaignId'] == selectedCampaignId) &&
               nome.contains(_searchQuery);
@@ -1230,7 +1558,7 @@ class _LeadsPageState extends State<LeadsPage> {
 
         return SliverList(
           delegate: SliverChildBuilderDelegate(
-                (context, index) {
+            (context, index) {
               final leadData = filteredLeads[index];
               return _buildLeadItem(leadData);
             },
@@ -1242,7 +1570,7 @@ class _LeadsPageState extends State<LeadsPage> {
   }
 
   Widget _buildLeadItem(Map<String, dynamic> leadData) {
-    final data = leadData as Map<String, dynamic>;
+    final data = leadData;
     final status = data['status'] ?? 'Aguardando';
     final timestamp = leadData['timestamp'] ?? Timestamp.now();
     final nome = leadData['nome'] ?? 'Nome não disponível';
@@ -1257,7 +1585,7 @@ class _LeadsPageState extends State<LeadsPage> {
       onTap: (data) => _showLeadDetails(
         context,
         data,
-            (newStatus) {
+        (newStatus) {
           setState(() {
             leadData['status'] = newStatus;
           });
@@ -1293,12 +1621,12 @@ class _LeadsPageState extends State<LeadsPage> {
   }
 
   void _showStatusSelectionDialog(
-      BuildContext context,
-      String leadId,
-      String empresaId,
-      String campaignId,
-      Function(String) onStatusChanged,
-      ) {
+    BuildContext context,
+    String leadId,
+    String empresaId,
+    String campaignId,
+    Function(String) onStatusChanged,
+  ) {
     final statusOptions = ['Aguardando', 'Atendendo', 'Venda', 'Recusado'];
 
     showDialog(

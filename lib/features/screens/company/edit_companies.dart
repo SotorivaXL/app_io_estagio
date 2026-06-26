@@ -5,9 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:app_io/data/models/RegisterCompanyModel/add_company_model.dart';
-import 'package:app_io/util/CustomWidgets/CustomCountController/custom_count_controller.dart';
 import 'package:app_io/util/services/firestore_service.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 
 class EditCompanies extends StatefulWidget {
   final String companyId;
@@ -83,20 +81,17 @@ class _EditCompaniesState extends State<EditCompanies> {
     _model.tfEmailTextController.text = widget.email;
     _model.tfContractTextController.text = widget.contract;
     _model.tfCnpjTextController.text = widget.cnpj;
-    _model.countArtsValue = widget.countArtsValue;
-    _model.countVideosValue = widget.countVideosValue;
-
     final formattedDate = widget.founded.replaceAll('-', '/');
     _model.tfBirthTextController.text = formattedDate;
 
     accessRights['dashboard'] = widget.dashboard;
     accessRights['leads'] = widget.leads;
     accessRights['gerenciarColaboradores'] = widget.gerenciarColaboradores;
-    accessRights['configurarDash'] = widget.configurarDash;
+    accessRights['configurarDash'] = false;
     accessRights['criarCampanha'] = widget.criarCampanha;
-    accessRights['criarForm'] = widget.criarForm;
-    accessRights['copiarTelefones'] = widget.copiarTelefones;
-    accessRights['alterarSenha'] = widget.alterarSenha;
+    accessRights['criarForm'] = false;
+    accessRights['copiarTelefones'] = false;
+    accessRights['alterarSenha'] = false;
     accessRights['executarAPIs'] = widget.executarAPIs;
   }
 
@@ -104,18 +99,6 @@ class _EditCompaniesState extends State<EditCompanies> {
   void dispose() {
     _model.dispose();
     super.dispose();
-  }
-
-  void updateCountArts(int newCount) {
-    setState(() {
-      _model.countArtsValue = newCount;
-    });
-  }
-
-  void updateCountVideos(int newCount) {
-    setState(() {
-      _model.countVideosValue = newCount;
-    });
   }
 
   Future<void> _saveCompany() async {
@@ -136,16 +119,15 @@ class _EditCompaniesState extends State<EditCompanies> {
           .update({
         'NomeEmpresa': _model.tfCompanyTextController.text,
         'contract': _model.tfContractTextController.text,
-        'countArtsValue': _model.countArtsValue,
-        'countVideosValue': _model.countVideosValue,
         'dashboard': accessRights['dashboard'] ?? false,
         'leads': accessRights['leads'] ?? false,
-        'gerenciarColaboradores': accessRights['gerenciarColaboradores'] ?? false,
-        'configurarDash': accessRights['configurarDash'] ?? false,
+        'gerenciarColaboradores':
+            accessRights['gerenciarColaboradores'] ?? false,
+        'configurarDash': false,
         'criarCampanha': accessRights['criarCampanha'],
-        'criarForm': accessRights['criarForm'],
-        'copiarTelefones': accessRights['copiarTelefones'],
-        'alterarSenha': accessRights['alterarSenha'],
+        'criarForm': false,
+        'copiarTelefones': false,
+        'alterarSenha': false,
         'executarAPIs': accessRights['executarAPIs'],
       });
 
@@ -192,7 +174,8 @@ class _EditCompaniesState extends State<EditCompanies> {
 
     double appBarHeight = (100.0 - (_scrollOffset / 2)).clamp(0.0, 100.0);
 
-    String uid = FirebaseAuth.instance.currentUser?.uid ?? ''; // Obtenha o UID do usuário logado.
+    String uid = FirebaseAuth.instance.currentUser?.uid ??
+        ''; // Obtenha o UID do usuário logado.
 
     return ConnectivityBanner(
       child: GestureDetector(
@@ -224,7 +207,7 @@ class _EditCompaniesState extends State<EditCompanies> {
                               Icon(
                                 Icons.arrow_back_ios_new,
                                 color:
-                                Theme.of(context).colorScheme.onBackground,
+                                    Theme.of(context).colorScheme.onBackground,
                                 size: 18,
                               ),
                               const SizedBox(width: 4),
@@ -233,9 +216,8 @@ class _EditCompaniesState extends State<EditCompanies> {
                                 style: TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 14,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                               ),
                             ],
@@ -259,13 +241,15 @@ class _EditCompaniesState extends State<EditCompanies> {
                         _isLoading
                             ? CircularProgressIndicator()
                             : IconButton(
-                          icon: Icon(
-                            Icons.save_as_sharp,
-                            color: Theme.of(context).colorScheme.onBackground,
-                            size: 30,
-                          ),
-                          onPressed: _isLoading ? null : _saveCompany,
-                        ),
+                                icon: Icon(
+                                  Icons.save_as_sharp,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onBackground,
+                                  size: 30,
+                                ),
+                                onPressed: _isLoading ? null : _saveCompany,
+                              ),
                       ],
                     ),
                   ],
@@ -278,11 +262,11 @@ class _EditCompaniesState extends State<EditCompanies> {
           // 2) Se for desktop, envolvemos em Center + Container(maxWidth: 1850)
           body: isDesktop
               ? Center(
-            child: Container(
-              constraints: BoxConstraints(maxWidth: 1850),
-              child: _buildMainContent(context, uid),
-            ),
-          )
+                  child: Container(
+                    constraints: BoxConstraints(maxWidth: 1850),
+                    child: _buildMainContent(context, uid),
+                  ),
+                )
               : _buildMainContent(context, uid),
         ),
       ),
@@ -556,97 +540,6 @@ class _EditCompaniesState extends State<EditCompanies> {
                 ],
               ),
             ),
-            // Quantidade de conteúdo semanal: Artes e Vídeos
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(20, 10, 20, 10),
-                    child: Text(
-                      'Quantidade de conteúdo semanal:',
-                      textAlign: TextAlign.start,
-                      style: TextStyle(
-                        fontFamily: 'Poppins',
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0,
-                        color: Theme.of(context).colorScheme.onSecondary,
-                      ),
-                      overflow: TextOverflow.visible,
-                      maxLines: null,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Campo de incremento para Artes
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(0, 10, 0, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.max,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Align(
-                    alignment: AlignmentDirectional(-1, 0),
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(20, 0, 0, 0),
-                      child: Text(
-                        'Artes',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontWeight: FontWeight.w500,
-                          fontSize: 14,
-                          letterSpacing: 0,
-                          color: Theme.of(context).colorScheme.onSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(0, 0, 20, 0),
-                    child: CustomCountController(
-                      count: _model.countArtsValue,
-                      updateCount: updateCountArts,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Campo de incremento para Vídeos
-            Padding(
-              padding: EdgeInsetsDirectional.fromSTEB(0, 10, 0, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.max,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Align(
-                    alignment: AlignmentDirectional(-1, 0),
-                    child: Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(20, 0, 0, 0),
-                      child: Text(
-                        'Vídeos',
-                        style: TextStyle(
-                          fontFamily: 'Poppins',
-                          fontWeight: FontWeight.w500,
-                          fontSize: 14,
-                          letterSpacing: 0,
-                          color: Theme.of(context).colorScheme.onSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(0, 0, 20, 0),
-                    child: CustomCountController(
-                      count: _model.countVideosValue,
-                      updateCount: updateCountVideos,
-                    ),
-                  ),
-                ],
-              ),
-            ),
             // Acessos da Empresa: Dashboard, Leads, Gerenciar Colaboradores etc.
             Padding(
               padding: EdgeInsetsDirectional.fromSTEB(0, 20, 0, 0),
@@ -679,15 +572,10 @@ class _EditCompaniesState extends State<EditCompanies> {
                 children: [
                   _buildCheckboxTile("Dashboard", 'dashboard', 14),
                   _buildCheckboxTile("Leads", 'leads', 14),
-                  _buildCheckboxTile("Gerenciar Colaboradores",
-                      'gerenciarColaboradores', 14),
-                  _buildCheckboxTile("Configurar Dashboard",
-                      'configurarDash', 14),
-                  _buildCheckboxTile("Criar Formulário", 'criarForm', 14),
-                  _buildCheckboxTile("Criar Campanha", 'criarCampanha', 14),
                   _buildCheckboxTile(
-                      "Copiar telefones dos Leads", 'copiarTelefones', 14),
-                  _buildCheckboxTile("Alterar senha", 'alterarSenha', 14),
+                      "Cadastro de colaboradores", 'gerenciarColaboradores', 14),
+                  _buildCheckboxTile(
+                      "Cadastro de campanhas", 'criarCampanha', 14),
                 ],
               ),
             ),
@@ -719,8 +607,9 @@ class _EditCompaniesState extends State<EditCompanies> {
                       child: Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(20, 20, 20, 20),
                         child: ElevatedButton.icon(
-                          onPressed:
-                          _isChangingPassword ? null : _showChangePasswordSheet,
+                          onPressed: _isChangingPassword
+                              ? null
+                              : _showChangePasswordSheet,
                           icon: Icon(
                             Icons.settings_backup_restore_rounded,
                             color: Theme.of(context).colorScheme.outline,
@@ -737,8 +626,10 @@ class _EditCompaniesState extends State<EditCompanies> {
                             ),
                           ),
                           style: ElevatedButton.styleFrom(
-                            padding: EdgeInsetsDirectional.fromSTEB(30, 15, 30, 15),
-                            backgroundColor: Theme.of(context).colorScheme.primary,
+                            padding:
+                                EdgeInsetsDirectional.fromSTEB(30, 15, 30, 15),
+                            backgroundColor:
+                                Theme.of(context).colorScheme.primary,
                             elevation: 3,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(25),
@@ -753,7 +644,8 @@ class _EditCompaniesState extends State<EditCompanies> {
                     );
                   }
                 }
-                return SizedBox.shrink(); // Não exibe nada se não tiver permissão ou se o documento não existir.
+                return SizedBox
+                    .shrink(); // Não exibe nada se não tiver permissão ou se o documento não existir.
               },
             )
           ],

@@ -1,10 +1,11 @@
+import 'package:app_io/auth/providers/auth_provider.dart';
 import 'package:app_io/util/CustomWidgets/ConnectivityBanner/connectivity_banner.dart';
-import 'package:app_io/util/utils.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:app_io/util/services/firestore_service.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:provider/provider.dart';
 
 class EditFormPage extends StatefulWidget {
   final String empresaId;
@@ -29,6 +30,7 @@ class FieldData {
   double borderRadius;
   Color fieldStartColor;
   Color fieldEndColor;
+  bool isLocked;
 
   FieldData({
     required this.nameController,
@@ -38,6 +40,7 @@ class FieldData {
     this.borderRadius = 8.0,
     this.fieldStartColor = Colors.white,
     this.fieldEndColor = Colors.white,
+    this.isLocked = false,
   });
 }
 
@@ -47,8 +50,11 @@ class _EditFormState extends State<EditFormPage> {
   // Dropdowns de empresa e campanha – serão exibidos com os valores selecionados anteriormente
   String? _selectedEmpresaId;
   String? _selectedCampanhaId;
+  String? _currentEmpresaId;
   List<Map<String, dynamic>> _empresas = [];
   List<Map<String, dynamic>> _campanhas = [];
+  bool _isDevAccount = false;
+  bool _hasFormAccess = false;
 
   List<FieldData> _fields = [];
   TextEditingController _formNameController = TextEditingController();
@@ -76,30 +82,130 @@ class _EditFormState extends State<EditFormPage> {
   @override
   void initState() {
     super.initState();
-    // Inicialmente, carrega as empresas (para o dropdown) e, em seguida, os dados do formulário
-    _loadEmpresas().then((_) {
-      // Após carregar as empresas, definimos os dropdowns com os valores passados na rota
+    _initializeForm();
+  }
+
+  Future<void> _initializeForm() async {
+    await _loadEmpresas();
+    if (!mounted) return;
+
+    if (!_hasFormAccess) {
       setState(() {
-        _selectedEmpresaId = widget.empresaId;
+        _isLoading = false;
       });
-      _loadCampanhas(widget.empresaId).then((_) {
-        setState(() {
-          _selectedCampanhaId = widget.campanhaId;
-        });
-        _loadFormData();
+      showErrorDialog(
+        context,
+        'Voce nao tem permissao para editar formularios.',
+        'Atencao',
+      );
+      return;
+    }
+
+    if (!_isDevAccount &&
+        _currentEmpresaId != null &&
+        _currentEmpresaId != widget.empresaId) {
+      setState(() {
+        _isLoading = false;
       });
+      showErrorDialog(
+        context,
+        'Você não tem permissão para editar formulários de outra empresa.',
+        'Erro',
+      );
+      return;
+    }
+
+    setState(() {
+      _selectedEmpresaId = widget.empresaId;
     });
+
+    await _loadCampanhas(widget.empresaId);
+    if (!mounted) return;
+
+    setState(() {
+      _selectedCampanhaId = widget.campanhaId;
+    });
+    await _loadFormData();
   }
 
   Future<void> _loadEmpresas() async {
     try {
-      List<Map<String, dynamic>> empresas =
-          await _firestoreService.getEmpresas();
+      final authProvider = Provider.of<AuthProvider>(context, listen: false);
+      final user = authProvider.user;
+
+      if (user == null) {
+        showErrorDialog(context, 'Usuário não está autenticado.', 'Erro');
+        return;
+      }
+
+      var userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      DocumentSnapshot<Map<String, dynamic>> empresaDoc;
+      String empresaId;
+      bool hasFormAccess;
+
+      if (userDoc.exists) {
+        hasFormAccess = userDoc.data()?['criarForm'] ?? false;
+        final createdBy = userDoc.data()?['createdBy'] as String?;
+        if (createdBy == null || createdBy.isEmpty) {
+          showErrorDialog(
+            context,
+            'Empresa do usuário não encontrada.',
+            'Erro',
+          );
+          return;
+        }
+        empresaId = createdBy;
+        empresaDoc = await FirebaseFirestore.instance
+            .collection('empresas')
+            .doc(createdBy)
+            .get();
+      } else {
+        empresaId = user.uid;
+        empresaDoc = await FirebaseFirestore.instance
+            .collection('empresas')
+            .doc(user.uid)
+            .get();
+        hasFormAccess = empresaDoc.data()?['criarForm'] ?? false;
+      }
+
+      if (!empresaDoc.exists) {
+        showErrorDialog(context, 'Empresa não encontrada.', 'Erro');
+        return;
+      }
+
+      if (!hasFormAccess) {
+        setState(() {
+          _currentEmpresaId = empresaId;
+          _hasFormAccess = false;
+        });
+        return;
+      }
+
+      final empresaData = empresaDoc.data();
+      final isDevAccount = empresaData?['isDevAccount'] ?? false;
+      final empresaName =
+          empresaData?['NomeEmpresa'] as String? ?? 'Nome não disponível';
+      final empresas = isDevAccount
+          ? await _firestoreService.getEmpresas()
+          : [
+              {
+                'id': empresaId,
+                'NomeEmpresa': empresaName,
+              },
+            ];
+
       setState(() {
+        _currentEmpresaId = empresaId;
+        _hasFormAccess = true;
+        _isDevAccount = isDevAccount;
         _empresas = empresas;
       });
     } catch (e) {
-      showErrorDialog(context, 'Erro ao carregar empresas', 'Erro');
+      showErrorDialog(context, 'Erro ao carregar empresas.', 'Erro');
     }
   }
 
@@ -113,6 +219,31 @@ class _EditFormState extends State<EditFormPage> {
     } catch (e) {
       showErrorDialog(context, 'Erro ao carregar campanhas', 'Erro');
     }
+  }
+
+  Future<bool> _userCanManageForms() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final user = authProvider.user;
+
+    if (user == null) {
+      return false;
+    }
+
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .get();
+
+    if (userDoc.exists) {
+      return userDoc.data()?['criarForm'] ?? false;
+    }
+
+    final empresaDoc = await FirebaseFirestore.instance
+        .collection('empresas')
+        .doc(user.uid)
+        .get();
+
+    return empresaDoc.data()?['criarForm'] ?? false;
   }
 
   Future<void> _loadFormData() async {
@@ -135,33 +266,36 @@ class _EditFormState extends State<EditFormPage> {
           _formNameController.text = formData['form_name'] ?? '';
           _redirectUrlController.text = formData['redirect_url'] ?? '';
           _buttonBorderRadius =
-              (formData['buttonBorderRadius'] as num).toDouble();
+              _parseDouble(formData['buttonBorderRadius'], 8.0);
           _buttonBorderRadiusController.text =
               _buttonBorderRadius.toStringAsFixed(1);
-          _buttonStartColor = Color(int.parse(
-              formData['buttonStartColor'].replaceFirst('#', '0xff')));
-          _buttonEndColor = Color(
-              int.parse(formData['buttonEndColor'].replaceFirst('#', '0xff')));
-          _buttonTextColor = Color(
-              int.parse(formData['buttonTextColor'].replaceFirst('#', '0xff')));
-          _buttonHoverColor = Color(int.parse(
-              formData['buttonHoverColor'].replaceFirst('#', '0xff')));
-          _inputFocusColor = Color(
-              int.parse(formData['inputFocusColor'].replaceFirst('#', '0xff')));
+          _buttonStartColor =
+              _parseHexColor(formData['buttonStartColor'], Colors.blue);
+          _buttonEndColor =
+              _parseHexColor(formData['buttonEndColor'], Colors.blueAccent);
+          _buttonTextColor =
+              _parseHexColor(formData['buttonTextColor'], Colors.white);
+          _buttonHoverColor =
+              _parseHexColor(formData['buttonHoverColor'], Colors.blueGrey);
+          _inputFocusColor =
+              _parseHexColor(formData['inputFocusColor'], Colors.blue);
 
           // Carregar campos dinâmicos
-          _fields = (formData['fields'] as List<dynamic>).map((field) {
+          _fields = ((formData['fields'] as List<dynamic>?) ?? []).map((field) {
+            final fieldMap = field as Map<String, dynamic>;
             return FieldData(
-              nameController: TextEditingController(text: field['name']),
-              hintController: TextEditingController(text: field['hint']),
-              mask: field['mask'] ?? '',
-              borderColor: Color(
-                  int.parse(field['borderColor'].replaceFirst('#', '0xff'))),
-              borderRadius: (field['borderRadius'] as num).toDouble(),
-              fieldStartColor: Color(int.parse(
-                  field['fieldStartColor'].replaceFirst('#', '0xff'))),
-              fieldEndColor: Color(
-                  int.parse(field['fieldEndColor'].replaceFirst('#', '0xff'))),
+              nameController: TextEditingController(
+                  text: fieldMap['name']?.toString() ?? ''),
+              hintController: TextEditingController(
+                  text: fieldMap['hint']?.toString() ?? ''),
+              mask: fieldMap['mask']?.toString() ?? '',
+              borderColor:
+                  _parseHexColor(fieldMap['borderColor'], Colors.deepPurple),
+              borderRadius: _parseDouble(fieldMap['borderRadius'], 8.0),
+              fieldStartColor:
+                  _parseHexColor(fieldMap['fieldStartColor'], Colors.white),
+              fieldEndColor:
+                  _parseHexColor(fieldMap['fieldEndColor'], Colors.white),
             );
           }).toList();
         });
@@ -184,18 +318,644 @@ class _EditFormState extends State<EditFormPage> {
     _loadFormData();
   }
 
+  Color _parseHexColor(dynamic value, Color fallback) {
+    if (value is! String || value.isEmpty) {
+      return fallback;
+    }
+
+    try {
+      return Color(int.parse(value.replaceFirst('#', '0xff')));
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  double _parseDouble(dynamic value, double fallback) {
+    if (value is num) {
+      return value.toDouble();
+    }
+
+    return fallback;
+  }
+
+  InputDecoration _buildInputDecoration({
+    required BuildContext context,
+    required String labelText,
+    String? hintText,
+  }) {
+    return InputDecoration(
+      labelText: labelText,
+      hintText: hintText,
+      labelStyle: TextStyle(
+        fontFamily: 'Poppins',
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+        color: Theme.of(context).colorScheme.onSecondary,
+      ),
+      hintStyle: TextStyle(
+        fontFamily: 'Poppins',
+        fontSize: 14,
+        fontWeight: FontWeight.w400,
+        color: Theme.of(context).colorScheme.onSecondary.withOpacity(0.75),
+      ),
+      contentPadding:
+          const EdgeInsets.symmetric(horizontal: 20.0, vertical: 18),
+      filled: true,
+      fillColor: Theme.of(context).colorScheme.background,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+    );
+  }
+
+  BoxDecoration _buildColorSwatchDecoration(BuildContext context, Color color) {
+    final borderColor = Theme.of(context).brightness == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+
+    return BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: borderColor,
+        width: 1,
+      ),
+    );
+  }
+
+  Color _colorPickerConfirmForegroundColor(BuildContext context) {
+    return Theme.of(context).brightness == Brightness.dark
+        ? Theme.of(context).colorScheme.outline
+        : Colors.white;
+  }
+
+  ButtonStyle _colorPickerConfirmButtonStyle(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return ElevatedButton.styleFrom(
+      backgroundColor:
+          isDark ? Theme.of(context).colorScheme.primary : Colors.black,
+      foregroundColor: _colorPickerConfirmForegroundColor(context),
+    );
+  }
+
+  Widget _buildSectionCard({
+    required BuildContext context,
+    required Widget child,
+  }) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 1800),
+        child: Card(
+          color: Theme.of(context).colorScheme.secondary,
+          elevation: 3,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Padding(
+            padding: EdgeInsets.all(isDesktop ? 24.0 : 18.0),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionTitle(
+    BuildContext context, {
+    required String title,
+    required String subtitle,
+  }) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: isDesktop ? 22 : 18,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.onSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          subtitle,
+          style: TextStyle(
+            fontFamily: 'Poppins',
+            fontSize: isDesktop ? 14 : 13,
+            height: 1.4,
+            color: Theme.of(context).colorScheme.onSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFormSetupSection(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: _buildSectionCard(
+        context: context,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle(
+              context,
+              title: 'Configurações do formulário',
+              subtitle:
+                  'Revise a empresa, a campanha e as informações principais do formulário.',
+            ),
+            const SizedBox(height: 24),
+            _buildFormDropdowns(context),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _formNameController,
+              decoration: _buildInputDecoration(
+                context: context,
+                labelText: 'Nome do formulário',
+                hintText: 'Ex: Captação de leads da campanha X',
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _redirectUrlController,
+              keyboardType: TextInputType.url,
+              decoration: _buildInputDecoration(
+                context: context,
+                labelText: 'URL de redirecionamento',
+                hintText: 'https://seudominio.com/obrigado',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDynamicFieldsSection(BuildContext context) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: _buildSectionCard(
+        context: context,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle(
+              context,
+              title: 'Campos do formulário',
+              subtitle:
+                  'Adicione, edite e organize os campos que farão parte do formulário publicado.',
+            ),
+            const SizedBox(height: 20),
+            Align(
+              alignment:
+                  isDesktop ? Alignment.centerRight : Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: _addField,
+                icon: const Icon(Icons.add),
+                label: const Text('Adicionar campo'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  foregroundColor: Theme.of(context).colorScheme.outline,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            if (_fields.isEmpty)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.background,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  'Nenhum campo foi adicionado ainda. Use "Adicionar campo" para começar.',
+                  style: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                ),
+              )
+            else
+              _buildDynamicFieldsNew(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFormDropdowns(BuildContext context) {
+    final empresaValue =
+        _empresas.any((empresa) => empresa['id'] == _selectedEmpresaId)
+            ? _selectedEmpresaId
+            : null;
+    final campanhaValue =
+        _campanhas.any((campanha) => campanha['id'] == _selectedCampanhaId)
+            ? _selectedCampanhaId
+            : null;
+
+    TextStyle itemStyle() => TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: Theme.of(context).colorScheme.onSecondary,
+        );
+
+    return Column(
+      children: [
+        if (_isDevAccount) ...[
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            value: empresaValue,
+            onChanged: (val) async {
+              if (val == null) return;
+              setState(() {
+                _selectedEmpresaId = val;
+                _selectedCampanhaId = null;
+                _campanhas = [];
+              });
+              await _loadCampanhas(val);
+            },
+            items: _empresas.map((empresa) {
+              return DropdownMenuItem<String>(
+                value: empresa['id'] as String?,
+                child: Text(
+                  empresa['NomeEmpresa'] as String? ?? 'Nome não disponível',
+                  overflow: TextOverflow.ellipsis,
+                  style: itemStyle(),
+                ),
+              );
+            }).toList(),
+            decoration: _buildInputDecoration(
+              context: context,
+              labelText: 'Empresa',
+              hintText: 'Selecione a empresa',
+            ),
+            dropdownColor: Theme.of(context).colorScheme.background,
+          ),
+          const SizedBox(height: 16),
+        ],
+        DropdownButtonFormField<String>(
+          isExpanded: true,
+          value: campanhaValue,
+          onChanged: (val) {
+            setState(() {
+              _selectedCampanhaId = val;
+            });
+          },
+          items: _campanhas.map((campanha) {
+            return DropdownMenuItem<String>(
+              value: campanha['id'] as String?,
+              child: Text(
+                campanha['nome_campanha'] as String? ?? 'Nome não disponível',
+                overflow: TextOverflow.ellipsis,
+                style: itemStyle(),
+              ),
+            );
+          }).toList(),
+          decoration: _buildInputDecoration(
+            context: context,
+            labelText: 'Campanha',
+            hintText: 'Selecione a campanha',
+          ),
+          dropdownColor: Theme.of(context).colorScheme.background,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDynamicFieldsNew(BuildContext context) {
+    final bool isDesktop = MediaQuery.of(context).size.width > 1024;
+
+    Widget buildFieldCard(int index) {
+      final fieldData = _fields[index];
+
+      return Card(
+        color: Theme.of(context).colorScheme.background,
+        elevation: 3,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(15),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+          child: Column(
+            spacing: 10,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Campo ${index + 1}',
+                style: TextStyle(
+                  fontFamily: 'Poppins',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Theme.of(context).colorScheme.onSecondary,
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Tooltip(
+                    triggerMode: TooltipTriggerMode.tap,
+                    richMessage: TextSpan(
+                      children: [
+                        WidgetSpan(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 200),
+                            child: Text(
+                              "Aviso: use '_' no lugar de espaço e letras minúsculas apenas.",
+                              style: TextStyle(
+                                color: Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : Colors.black,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.secondary,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const CircleAvatar(
+                      backgroundColor: Colors.orange,
+                      radius: 12,
+                      child: Icon(
+                        Icons.warning,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              TextFormField(
+                controller: fieldData.nameController,
+                readOnly: fieldData.isLocked,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[a-z_]')),
+                ],
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Nome do campo',
+                  hintText: 'ex: telefone_contato',
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  hintStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: fieldData.hintController,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Texto de apoio',
+                  hintText: 'Ex: Digite seu telefone',
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  hintStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: fieldData.mask,
+                onChanged: fieldData.isLocked
+                    ? null
+                    : (value) {
+                        setState(() {
+                          fieldData.mask = value ?? '';
+                        });
+                      },
+                dropdownColor: Theme.of(context).colorScheme.background,
+                items: [
+                  {'label': 'Nenhuma', 'value': ''},
+                  {'label': 'Telefone', 'value': 'phone'},
+                  {'label': 'CPF', 'value': 'cpf'},
+                  {'label': 'CNPJ', 'value': 'cnpj'},
+                  {'label': 'Data', 'value': 'date'},
+                  {'label': 'Email', 'value': 'email'},
+                ].map((maskOption) {
+                  return DropdownMenuItem<String>(
+                    value: maskOption['value'],
+                    child: Text(
+                      maskOption['label']!,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSecondary,
+                      ),
+                    ),
+                  );
+                }).toList(),
+                selectedItemBuilder: (context) {
+                  return [
+                    {'label': 'Nenhuma', 'value': ''},
+                    {'label': 'Telefone', 'value': 'phone'},
+                    {'label': 'CPF', 'value': 'cpf'},
+                    {'label': 'CNPJ', 'value': 'cnpj'},
+                    {'label': 'Data', 'value': 'date'},
+                    {'label': 'Email', 'value': 'email'},
+                  ].map((maskOption) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        maskOption['label']!,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: Theme.of(context).colorScheme.onSecondary,
+                        ),
+                      ),
+                    );
+                  }).toList();
+                },
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.secondary,
+                  labelText: 'Máscara',
+                  hintText: 'Selecione o tipo de máscara',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  hintStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.background,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(vertical: 8.0, horizontal: 12.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Gradiente',
+                      style: TextStyle(
+                        fontFamily: 'Poppins',
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSecondary,
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => _pickFieldStartColor(index),
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: _buildColorSwatchDecoration(
+                              context,
+                              _fields[index].fieldStartColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () => _pickFieldEndColor(index),
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: _buildColorSwatchDecoration(
+                              context,
+                              _fields[index].fieldEndColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Center(
+                child: IconButton(
+                  icon: Icon(
+                    Icons.delete,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: () => _removeField(index),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (!isDesktop) {
+      return SizedBox(
+        width: MediaQuery.of(context).size.width,
+        child: Column(
+          children: List.generate(_fields.length, (index) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: buildFieldCard(index),
+            );
+          }),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          crossAxisSpacing: 10,
+          mainAxisSpacing: 10,
+          childAspectRatio: 1.25,
+        ),
+        itemCount: _fields.length,
+        itemBuilder: (context, index) {
+          return buildFieldCard(index);
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Detecta se estamos em desktop
-    bool isDesktop = MediaQuery.of(context).size.width > 1024;
-
     return ConnectivityBanner(
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: Scaffold(
           backgroundColor: Theme.of(context).colorScheme.background,
           appBar: AppBar(
-            toolbarHeight: 100.0,
+            toolbarHeight: 100,
             automaticallyImplyLeading: false,
             flexibleSpace: SafeArea(
               child: Padding(
@@ -215,7 +975,9 @@ class _EditFormState extends State<EditFormPage> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(Icons.arrow_back_ios_new,
-                                  color: Theme.of(context).colorScheme.onBackground,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onBackground,
                                   size: 18),
                               const SizedBox(width: 4),
                               Text(
@@ -223,7 +985,8 @@ class _EditFormState extends State<EditFormPage> {
                                 style: TextStyle(
                                   fontFamily: 'Poppins',
                                   fontSize: 14,
-                                  color: Theme.of(context).colorScheme.onSecondary,
+                                  color:
+                                      Theme.of(context).colorScheme.onSecondary,
                                 ),
                               ),
                             ],
@@ -241,19 +1004,12 @@ class _EditFormState extends State<EditFormPage> {
                         ),
                       ],
                     ),
-                    // Botão de adicionar campo
-                    IconButton(
-                      icon: Icon(
-                        Icons.add,
-                        color: Theme.of(context).colorScheme.onBackground,
-                        size: 30,
-                      ),
-                      onPressed: _addField,
-                    ),
                     if (_isLoading)
                       CircularProgressIndicator(
                         color: Theme.of(context).primaryColor,
-                      ),
+                      )
+                    else
+                      const SizedBox(width: 30),
                   ],
                 ),
               ),
@@ -266,118 +1022,106 @@ class _EditFormState extends State<EditFormPage> {
                   child: CircularProgressIndicator(
                       color: Theme.of(context).primaryColor),
                 )
-              : SafeArea(
-                  top: true,
-                  child: Center(
-                    child: SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop ? maxWidth : double.infinity,
+              : !_hasFormAccess
+                  ? Center(
+                      child: Text(
+                        'Voce nao tem permissao para acessar esta pagina.',
+                        style: TextStyle(
+                          fontFamily: 'Poppins',
+                          fontSize: 16,
+                          color: Theme.of(context).colorScheme.onSecondary,
                         ),
-                        child: Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isDesktop ? 40.0 : 20.0,
-                            vertical: 20.0,
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              // Dropdowns de empresa e campanha
-                              _buildDropdowns(context),
-                              // Campo: Nome do Formulário
-                              Padding(
-                                padding:
-                                    const EdgeInsets.symmetric(vertical: 10.0),
-                                child: TextFormField(
-                                  controller: _formNameController,
-                                  decoration: InputDecoration(
-                                    hintText: 'Nome do Formulário',
-                                    hintStyle: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 20.0),
-                                    filled: true,
-                                    fillColor:
-                                        Theme.of(context).colorScheme.secondary,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide.none,
-                                    ),
+                        textAlign: TextAlign.center,
+                      ),
+                    )
+                  : SafeArea(
+                      top: true,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.max,
+                          children: [
+                            _buildFormSetupSection(context),
+                            _buildDynamicFieldsSection(context),
+                            _buildStyleOptionsNew(context),
+                            Padding(
+                              padding: const EdgeInsets.all(16.0),
+                              child: Center(
+                                child: Container(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 1800),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: ElevatedButton(
+                                          onPressed: _generateHtmlForm,
+                                          style: ElevatedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 15),
+                                            backgroundColor: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(25),
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'Atualizar Formulário',
+                                            style: TextStyle(
+                                              fontFamily: 'Poppins',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .outline,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: ElevatedButton.icon(
+                                          onPressed: () =>
+                                              Navigator.pop(context),
+                                          icon: Icon(
+                                            Icons.close,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .outline,
+                                          ),
+                                          label: Text(
+                                            'Cancelar',
+                                            style: TextStyle(
+                                              fontFamily: 'Poppins',
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.bold,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .outline,
+                                            ),
+                                          ),
+                                          style: ElevatedButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 15),
+                                            backgroundColor: Theme.of(context)
+                                                .colorScheme
+                                                .primary,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(25),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),
-                              // Campo: URL de Redirecionamento
-                              Padding(
-                                padding:
-                                    const EdgeInsets.only(bottom: 20, top: 10),
-                                child: TextFormField(
-                                  controller: _redirectUrlController,
-                                  decoration: InputDecoration(
-                                    hintText: 'URL de Redirecionamento',
-                                    hintStyle: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondary,
-                                    ),
-                                    contentPadding: const EdgeInsets.symmetric(
-                                        horizontal: 20.0),
-                                    filled: true,
-                                    fillColor:
-                                        Theme.of(context).colorScheme.secondary,
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(10),
-                                      borderSide: BorderSide.none,
-                                    ),
-                                  ),
-                                  keyboardType: TextInputType.url,
-                                ),
-                              ),
-                              // Campos dinâmicos
-                              _buildDynamicFields(context),
-                              // Estilos do botão
-                              _buildStyleOptions(context),
-                              // Botão para atualizar formulário
-                              Padding(
-                                padding: const EdgeInsets.all(16.0),
-                                child: ElevatedButton(
-                                  onPressed: _generateHtmlForm,
-                                  style: ElevatedButton.styleFrom(
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 15),
-                                    backgroundColor:
-                                        Theme.of(context).colorScheme.primary,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(25),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'Atualizar Formulário',
-                                    style: TextStyle(
-                                      fontFamily: 'Poppins',
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold,
-                                      color:
-                                          Theme.of(context).colorScheme.outline,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                  ),
-                ),
         ),
       ),
     );
@@ -603,11 +1347,15 @@ class _EditFormState extends State<EditFormPage> {
                       children: [
                         WidgetSpan(
                           child: ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: 200), // Limita a largura
+                            constraints: BoxConstraints(
+                                maxWidth: 200), // Limita a largura
                             child: Text(
                               "Aviso: use '_' no lugar de espaço e letras minúsculas apenas.",
                               style: TextStyle(
-                                color: Colors.white, // Cor do texto
+                                color: Theme.of(context).brightness ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : Colors.black,
                               ),
                             ),
                           ),
@@ -647,7 +1395,7 @@ class _EditFormState extends State<EditFormPage> {
                     color: Theme.of(context).colorScheme.onSecondary,
                   ),
                   contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
@@ -667,7 +1415,7 @@ class _EditFormState extends State<EditFormPage> {
                     color: Theme.of(context).colorScheme.onSecondary,
                   ),
                   contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
@@ -716,7 +1464,7 @@ class _EditFormState extends State<EditFormPage> {
                     color: Theme.of(context).colorScheme.onSecondary,
                   ),
                   contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
+                      const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
@@ -736,15 +1484,15 @@ class _EditFormState extends State<EditFormPage> {
                     fontSize: 16,
                     color: Theme.of(context).colorScheme.onSecondary,
                   ),
-                  contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 15.0),
+                  contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20.0, vertical: 15.0),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
                   ),
                 ),
                 keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+                    const TextInputType.numberWithOptions(decimal: true),
                 onChanged: (value) {
                   setState(() {
                     fieldData.borderRadius = double.tryParse(value) ?? 8.0;
@@ -758,7 +1506,7 @@ class _EditFormState extends State<EditFormPage> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 padding:
-                const EdgeInsets.symmetric(vertical: 8.0, horizontal: 12.0),
+                    const EdgeInsets.symmetric(vertical: 8.0, horizontal: 12.0),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -850,6 +1598,161 @@ class _EditFormState extends State<EditFormPage> {
         ),
       );
     }
+  }
+
+  Widget _buildStyleOptionsNew(BuildContext context) {
+    Widget colorTile({
+      required String title,
+      required VoidCallback onTap,
+      required Color color,
+    }) {
+      return Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.background,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 0.2, horizontal: 6),
+        child: ListTile(
+          title: Text(
+            title,
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSecondary,
+            ),
+          ),
+          trailing: GestureDetector(
+            onTap: onTap,
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: _buildColorSwatchDecoration(context, color),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+      child: _buildSectionCard(
+        context: context,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildSectionTitle(
+              context,
+              title: 'Estilo do botão',
+              subtitle:
+                  'Ajuste as cores do botão, o hover e a cor de foco usada nos campos do formulário publicado.',
+            ),
+            const SizedBox(height: 20),
+            Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.background,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.symmetric(vertical: 0.2, horizontal: 6),
+              child: ListTile(
+                title: Text(
+                  'Gradiente do Botão',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                ),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GestureDetector(
+                      onTap: _pickButtonStartColor,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: _buildColorSwatchDecoration(
+                          context,
+                          _buttonStartColor,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: _pickButtonEndColor,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: _buildColorSwatchDecoration(
+                          context,
+                          _buttonEndColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            colorTile(
+              title: 'Cor do Texto do Botão',
+              onTap: _pickButtonTextColor,
+              color: _buttonTextColor,
+            ),
+            const SizedBox(height: 10),
+            colorTile(
+              title: 'Cor de Hover do Botão',
+              onTap: _pickButtonHoverColor,
+              color: _buttonHoverColor,
+            ),
+            const SizedBox(height: 10),
+            colorTile(
+              title: 'Cor de Foco dos Campos',
+              onTap: _pickInputFocusColor,
+              color: _inputFocusColor,
+            ),
+            const SizedBox(height: 10),
+            Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.background,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding:
+                  const EdgeInsets.symmetric(vertical: 4.0, horizontal: 4.5),
+              child: TextField(
+                controller: _buttonBorderRadiusController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                maxLength: 2,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.background,
+                  labelText: 'Arredondamento da borda',
+                  hintText: 'Ex: 8.0',
+                  labelStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  hintStyle: TextStyle(
+                    fontFamily: 'Poppins',
+                    fontSize: 14,
+                    color: Theme.of(context).colorScheme.onSecondary,
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20.0),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide.none,
+                  ),
+                  counterText: '',
+                ),
+                onChanged: (value) {
+                  setState(() {
+                    _buttonBorderRadius = double.tryParse(value) ?? 8.0;
+                  });
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _buildStyleOptions(BuildContext context) {
@@ -1315,7 +2218,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickBorderColor(int index) async {
     Color pickedColor = _fields[index].borderColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1351,7 +2254,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1378,13 +2281,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1405,7 +2309,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickFieldStartColor(int index) async {
     Color pickedColor = _fields[index].fieldStartColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1442,7 +2346,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1469,13 +2373,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1496,7 +2401,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickFieldEndColor(int index) async {
     Color pickedColor = _fields[index].fieldEndColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1532,7 +2437,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1559,13 +2464,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1586,7 +2492,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickButtonStartColor() async {
     Color pickedColor = _buttonStartColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1622,7 +2528,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1649,13 +2555,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1676,7 +2583,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickButtonEndColor() async {
     Color pickedColor = _buttonEndColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1712,7 +2619,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1739,13 +2646,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1766,7 +2674,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickButtonTextColor() async {
     Color pickedColor = _buttonTextColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1802,7 +2710,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1829,13 +2737,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1856,7 +2765,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickButtonHoverColor() async {
     Color pickedColor = _buttonHoverColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1892,7 +2801,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -1919,13 +2828,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -1946,7 +2856,7 @@ class _EditFormState extends State<EditFormPage> {
   Future<void> _pickInputFocusColor() async {
     Color pickedColor = _inputFocusColor;
     TextEditingController hexController =
-    TextEditingController(text: _colorToHex(pickedColor));
+        TextEditingController(text: _colorToHex(pickedColor));
 
     await showDialog(
       context: context,
@@ -1982,7 +2892,7 @@ class _EditFormState extends State<EditFormPage> {
                         if (hexValue.length == 6) {
                           try {
                             final newColor =
-                            Color(int.parse("FF" + hexValue, radix: 16));
+                                Color(int.parse("FF" + hexValue, radix: 16));
                             setStateDialog(() {
                               pickedColor = newColor;
                             });
@@ -2009,13 +2919,14 @@ class _EditFormState extends State<EditFormPage> {
                   onPressed: () => Navigator.of(context).pop(),
                 ),
                 ElevatedButton(
+                  style: _colorPickerConfirmButtonStyle(context),
                   child: Text(
                     "Selecionar",
                     style: TextStyle(
                       fontFamily: 'Poppins',
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.outline,
+                      color: _colorPickerConfirmForegroundColor(context),
                     ),
                   ),
                   onPressed: () {
@@ -2034,6 +2945,21 @@ class _EditFormState extends State<EditFormPage> {
   }
 
   void _generateHtmlForm() async {
+    final canManageForms = await _userCanManageForms();
+    if (!mounted) return;
+
+    if (!canManageForms) {
+      setState(() {
+        _hasFormAccess = false;
+      });
+      showErrorDialog(
+        context,
+        'Voce nao tem permissao para editar formularios.',
+        'Atencao',
+      );
+      return;
+    }
+
     if (_selectedEmpresaId == null ||
         _selectedCampanhaId == null ||
         _redirectUrlController.text.isEmpty ||
@@ -2253,14 +3179,30 @@ class _EditFormState extends State<EditFormPage> {
       };
 
       // Atualiza o formulário no Firestore
-      await FirebaseFirestore.instance
+      final targetEmpresaId = _selectedEmpresaId!;
+      final targetCampanhaId = _selectedCampanhaId!;
+      final targetFormRef = FirebaseFirestore.instance
           .collection('empresas')
-          .doc(widget.empresaId)
+          .doc(targetEmpresaId)
           .collection('campanhas')
-          .doc(widget.campanhaId)
+          .doc(targetCampanhaId)
           .collection('forms')
-          .doc(widget.formId)
-          .update(formData);
+          .doc(widget.formId);
+
+      if (targetEmpresaId == widget.empresaId &&
+          targetCampanhaId == widget.campanhaId) {
+        await targetFormRef.update(formData);
+      } else {
+        await targetFormRef.set(formData);
+        await FirebaseFirestore.instance
+            .collection('empresas')
+            .doc(widget.empresaId)
+            .collection('campanhas')
+            .doc(widget.campanhaId)
+            .collection('forms')
+            .doc(widget.formId)
+            .delete();
+      }
 
       Clipboard.setData(ClipboardData(text: htmlForm));
       // Para fechar a página de edição e indicar sucesso, podemos retornar true:
